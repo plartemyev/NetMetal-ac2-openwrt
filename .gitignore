@@ -1,0 +1,8 @@
+# Local work artifacts. Never commit device dumps, exports or secrets.
+tmp/
+*.bin
+*.dump
+*.img
+*.log
+*.backup
+config*.rsc

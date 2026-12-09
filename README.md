@@ -1,0 +1,72 @@
+# NetMetal ac² → OpenWrt
+
+Planning and working repository for running **OpenWrt** on the MikroTik
+**NetMetal ac²** (`RBD23UGS-5HPacD2HnD`, product code
+`RBD23UGS-5HPacD2HnD-NM`).
+
+## Status
+
+- **Research: complete** (2026-12-09, read-only access, RouterOS 7.25.2).
+- **Port: not started.**
+- **Verdict: feasible, but not supported by OpenWrt upstream today.**
+
+OpenWrt has no NetMetal ac² board DTS or device entry. The work is a board
+support addition on top of the existing `ipq40xx/mikrotik` target, not a new
+platform port. See **[PLAN.md](PLAN.md)** for the phased plan, acceptance
+criteria, runbooks, risks and rollback.
+
+## Device baseline
+
+Values verified on the target hardware. Serial number, IMEI, ICCID, IMSI and
+SIM data are deliberately omitted.
+
+| Item | Value |
+| --- | --- |
+| Board | `RBD23UGS-5HPacD2HnD` (NetMetal ac², `-NM` = no factory modem) |
+| SoC | Qualcomm IPQ-4019, 4× Cortex-A7, 716 MHz nominal |
+| RAM | 256 MB |
+| Flash | 16 MB SPI NOR (Winbond W25Q128 per teardown) |
+| Wi-Fi 2.4 GHz | IPQ4019, 802.11b/g/n, 2×2:2, 300 Mbit/s |
+| Wi-Fi 5 GHz | IPQ4019, 802.11a/n/ac, 2×2:2, 80 MHz, 867 Mbit/s |
+| Ethernet | QCA8072: 1× GbE + 1× SFP (1000BASE-X/100BASE-FX combo port) |
+| Expansion | miniPCIe (USB 2.0), Micro-SIM, USB-A |
+| Bootloader | RouterBOOT 7.25.2, `firmware-type ipq4000L` |
+| RouterOS | 7.25.2, `wifi-qcom-ac`, device-mode `routerboard: yes` |
+| Modem | Quectel EP06-E (Cat 6), fw `EP06ELAR03A08M4G`, USB `2C7C:0306`, MBIM |
+
+## Why it is feasible
+
+- Same IPQ4019 / RouterBOOT / NOR family as the supported hAP ac², hAP ac³
+  LTE6, wAP ac LTE and SXTsq 5 ac.
+- All major blocks have mainline/OpenWrt drivers: ath10k, qca8k-ipq4019,
+  qca807x (including the SFP combo port), USB and the Quectel modem.
+- Per-device Wi-Fi BDFs are already extracted from `hard_config/wlan_data`
+  by the target's `11-ath10k-caldata` hotplug; the new board only needs to be
+  added to the list.
+- The RouterBoot `dtb_config` partition contains the board FDT. Dumping it
+  from a netbooted initramfs gives the exact GPIO/PHY/SFP wiring and removes
+  most reverse-engineering risk.
+
+## Repository layout
+
+| Path | Purpose |
+| --- | --- |
+| `README.md` | Overview and current status |
+| `PLAN.md` | Phased porting plan, checklists, runbooks, risks |
+| `COPYING`, `LICENSES/GPL-2.0` | GPL-2.0-only, same license as OpenWrt |
+| `patches/`, `scripts/`, `docs/` | Planned; not created yet |
+
+## Ground rules
+
+- **Read-only until a full 16 MB flash backup exists.** The first unavoidable
+  write is the one-time RouterBOOT `boot-device` change used for netboot.
+- **Never commit** flash dumps, RouterOS exports/backups, keys, IMEI/ICCID/IMSI
+  or per-device calibration data to this repository.
+- Every write step must have a rollback. Netinstall is the primary recovery;
+  an SPI clip + full-flash image is the last resort.
+- The target is a production LTE/Wi-Fi router; schedule a maintenance window.
+
+## License
+
+GPL-2.0-only, the same license as OpenWrt. See [COPYING](COPYING) and
+[LICENSES/GPL-2.0](LICENSES/GPL-2.0).
