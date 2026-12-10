@@ -1,8 +1,9 @@
 # NetMetal ac² → OpenWrt
 
-Planning and working repository for running **OpenWrt** on the MikroTik
-**NetMetal ac²** (`RBD23UGS-5HPacD2HnD`, product code
-`RBD23UGS-5HPacD2HnD-NM`).
+Planning and working repository for bringing first-class, upstreamable
+**OpenWrt** support to the MikroTik **NetMetal ac²** (`RBD23UGS-5HPacD2HnD`,
+product code `RBD23UGS-5HPacD2HnD-NM`) — for the general audience, ending in
+a merged PR to `openwrt/openwrt` and a Table of Hardware page.
 
 ## Status
 
@@ -28,7 +29,7 @@ SIM data are deliberately omitted.
 | Flash | 16 MB SPI NOR (Winbond W25Q128 per teardown) |
 | Wi-Fi 2.4 GHz | IPQ4019, 802.11b/g/n, 2×2:2, 300 Mbit/s |
 | Wi-Fi 5 GHz | IPQ4019, 802.11a/n/ac, 2×2:2, 80 MHz, 867 Mbit/s |
-| Ethernet | QCA8072: 1× GbE + 1× SFP (1000BASE-X/100BASE-FX combo port) |
+| Ethernet | QCA8072: 1× GbE (PoE-in) + 1× SFP; independent ports, SFP currently holds a copper RJ45 module |
 | Expansion | miniPCIe (USB 2.0), Micro-SIM, USB-A |
 | Bootloader | RouterBOOT 7.25.2, `firmware-type ipq4000L` |
 | RouterOS | 7.25.2, `wifi-qcom-ac`, device-mode `routerboard: yes` |
@@ -39,7 +40,7 @@ SIM data are deliberately omitted.
 - Same IPQ4019 / RouterBOOT / NOR family as the supported hAP ac², hAP ac³
   LTE6, wAP ac LTE and SXTsq 5 ac.
 - All major blocks have mainline/OpenWrt drivers: ath10k, qca8k-ipq4019,
-  qca807x (including the SFP combo port), USB and the Quectel modem.
+  qca807x (including the SFP port), USB and the Quectel modem.
 - Per-device Wi-Fi BDFs are already extracted from `hard_config/wlan_data`
   by the target's `11-ath10k-caldata` hotplug; the new board only needs to be
   added to the list.

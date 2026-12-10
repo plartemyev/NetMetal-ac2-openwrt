@@ -1,24 +1,40 @@
 # Port plan: OpenWrt on MikroTik NetMetal ac²
 
-Draft 1 — 2026-12-10. Based on read-only reconnaissance of the target on
+Draft 2 — 2026-12-10 (review pass applied). Based on read-only reconnaissance of the target on
 2026-12-09 (RouterOS 7.25.2, RouterBOOT 7.25.2).
 
 ## 1. Objective and definition of done
 
-Goal: a maintainable OpenWrt port for `RBD23UGS-5HPacD2HnD` that boots from
-flash under the factory RouterBOOT 7.25.2 and keeps RouterOS recoverable.
+Goal: first-class, upstreamable OpenWrt support for `RBD23UGS-5HPacD2HnD`
+(NetMetal ac²) for the general audience. It must boot from flash under the
+factory RouterBOOT 7.25.2, keep RouterOS recoverable, merge into
+`openwrt/openwrt` with review-clean code, and land with wiki documentation.
 
 Done when:
 
 - [ ] `openwrt-...-mikrotik_netmetal-ac2-squashfs-sysupgrade-v7.bin` boots
       from flash, 10/10 cold boots.
-- [ ] ether1 (1 GbE), SFP (copper, and fiber if a module is available) and
-      both Wi-Fi radios (2.4 GHz n, 5 GHz ac) work with per-device BDFs.
-- [ ] EP06-E LTE data works (MBIM or QMI); eSIM works with a physical eUICC.
-- [ ] LEDs, reset button, USB-A and miniPCIe power work.
+- [ ] ether1 (1 GbE) and SFP (independent ports) both work; the copper
+      module is validated and the 1000BASE-X fiber path is tested (a single
+      module + optical loopback is acceptable; state the limitation in the
+      PR).
+- [ ] Both Wi-Fi radios (2.4 GHz n, 5 GHz ac) work with per-device BDFs.
+- [ ] The LTE modem enumerates and passes data (MBIM or QMI) with the
+      default image packages.
+- [ ] LEDs, reset button (incl. failsafe), USB-A and miniPCIe power work.
+- [ ] `sysupgrade` preserves configuration OpenWrt → OpenWrt; failsafe is
+      reachable via the reset button.
 - [ ] No kernel oops/panics; the image fits the 16 MB flash with headroom.
+- [ ] Device support requires no new kernel patches (existing in-tree or
+      packaged drivers only).
 - [ ] Netinstall recovery to RouterOS is tested and documented.
+- [ ] PR to `openwrt/openwrt` submitted with evidence; review comments
+      addressed; commit body documents install + return to stock.
+- [ ] OpenWrt wiki Table of Hardware page published.
 - [ ] A full 16 MB flash dump is stored offline and verified by checksum.
+
+eSIM/`lpac` and any modem firmware upgrade are downstream extras; they are
+not blockers for the upstream PR.
 
 Non-goals: 802.11ax, 160 MHz, MU-MIMO/beamforming extras, MikroTik Nv2/CapsMan,
 RouterOS/OpenWrt dual-boot, migrating the RouterOS license.
@@ -33,7 +49,7 @@ RouterOS/OpenWrt dual-boot, migrating the RouterOS license.
 | Flash | 16 MB SPI NOR (Winbond W25Q128 per teardown) |
 | Wi-Fi 2.4 GHz | IPQ4019, 802.11b/g/n, 2×2:2, 300 Mbit/s |
 | Wi-Fi 5 GHz | IPQ4019, 802.11a/n/ac, 2×2:2, 80 MHz, 867 Mbit/s |
-| Ethernet | QCA8072: 1× GbE + 1× SFP (1000BASE-X/100BASE-FX combo) |
+| Ethernet | QCA8072: 1× GbE (PoE-in) + 1× SFP; independent ports (SFP currently holds a copper RJ45 module → 2 usable Ethernet ports) |
 | Expansion | miniPCIe (USB 2.0), Micro-SIM, USB-A |
 | Bootloader | RouterBOOT 7.25.2, `firmware-type ipq4000L` |
 | RouterOS | 7.25.2, `wifi-qcom-ac`, device-mode `routerboard: yes` |
@@ -63,6 +79,9 @@ Feasibility rests on:
    the Quectel modem.
 3. Existing per-device BDF extraction infrastructure for MikroTik IPQ40xx.
 4. The RouterBoot `dtb_config` FDT, which provides the exact board wiring.
+5. Caveat: this would be the first SFP-equipped `ipq40xx` board upstream;
+   expect reviewer scrutiny of the QCA8072 fiber-mode wiring and the SFP
+   node. Back every node with `dtb_config` evidence.
 
 ## 4. Boot chain and flash layout
 
@@ -85,6 +104,9 @@ Expected 16 MB SPI NOR layout (to be confirmed from the DTB and flash dump):
   `echo 1 > /sys/firmware/mikrotik/soft_config/commit` may be required.
 - Device-mode: this unit has `routerboard: yes`; RouterBOOT settings are
   editable without physical confirmation. Re-check after any RouterOS upgrade.
+- Non-RouterOS kernels are only safe on RouterBOOT ≥ 7.19.6 (MikroTik fixed
+  the OpenWrt bootloop there, in 7.19.6/7.20). The target runs 7.25.2 — above
+  the fix. Do not downgrade RouterBOOT; freeze RouterOS/RouterBOOT (Phase 0).
 
 ## 5. Strategy
 
@@ -95,6 +117,9 @@ Expected 16 MB SPI NOR layout (to be confirmed from the DTB and flash dump):
    hAP ac³ LTE6 (USB, mPCIe) as templates.
 4. Bring up in RAM first, then flash.
 5. Keep every step reversible; log the exact commands and results.
+6. Upstream bar from day one: support must merge with existing in-tree or
+   packaged drivers only — no new kernel patches. Write DTS, board.d and
+   image metadata review-ready (bindings, no dtc warnings, conventions).
 
 ## 6. Phases
 
@@ -105,15 +130,37 @@ Expected 16 MB SPI NOR layout (to be confirmed from the DTB and flash dump):
 - [ ] Run the read-only backup tool from the `mikrotik_tools` repo:
       `poetry run python mikrotik_backup.py 172.16.0.254`.
 - [ ] Store backups offline: config export, license info, netinstall notes.
+- [ ] Pre-download the recovery set: `routeros-7.25.2-arm.npk` **and**
+      `wifi-qcom-ac-7.25.2-arm.npk` (netinstall with only the base NPK gives
+      RouterOS without radios on this board), the OpenWrt initramfs and
+      `-sysupgrade-v7.bin` images, and `dtc`.
 - [ ] Plan the config rebuild: LTE WAN/APN, bridges, WireGuard, SSIDs, firewall.
+- [ ] Freeze RouterOS/RouterBOOT for the port: record RouterBOOT 7.25.2, no
+      RouterOS/RouterBOOT upgrades mid-project, never downgrade RouterBOOT
+      (non-ROS kernel boot needs ≥ 7.19.6).
 - [ ] Schedule the maintenance window; confirm PoE/DC power and physical access.
+- [ ] Rehearse the netinstall entry with zero writes: hold reset through
+      power-on until RouterBOOT looks for a BOOTP server, confirm `dnsmasq`
+      logs the request, release and boot RouterOS normally. The backup
+      RouterBOOT loader (reset held *before* power is applied) is the
+      bootloader-level fallback before the SPI clip.
 - [ ] Prepare a laptop with `dnsmasq` (BOOTP/TFTP) and Ethernet; a 3.3 V
       USB-UART is strongly recommended.
+- [ ] Source a cheap 1000BASE-X SFP fiber module for validation before the
+      PR (the fiber path of the QCA8072 differs from copper; state tested
+      module types in the PR). No second fiber device is needed for the core
+      test: bring an optical loopback plug (LC/SC matched to the module).
+      A full two-station fiber test needs an SFP media converter + a second
+      matching module, or any SFP-capable switch/router — optional, not a
+      PR blocker.
 - [ ] Have a recovery kit ready: SOIC-8/16 clip + CH341A (or equivalent) and
-      the full-flash restore procedure.
+      the full-flash restore procedure. Verify 3.3 V on all programmer I/O
+      lines (classic black CH341A modules drive ~5 V) and program with the
+      board unpowered.
 - [ ] Do not start Phase 1 without a tested recovery plan.
 
-Acceptance: backups verified; window approved; recovery kit available.
+Acceptance: backups verified; recovery set downloaded; netinstall entry
+rehearsed; window approved; recovery kit available.
 
 ### Phase 1 — Read-only reconnaissance
 
@@ -122,7 +169,8 @@ firmware partition. The only write is the one-time RouterBOOT boot override.
 
 - [ ] (Recommended) Open the case, locate the UART header and capture the
       RouterBOOT boot log at 115200 8N1.
-- [ ] Start `dnsmasq` BOOTP/TFTP on the laptop, connected to ether1. Example:
+- [ ] Pre-configure the laptop NIC to `192.168.88.10/24`, connect it to
+      ether1 (copper), then start `dnsmasq` BOOTP/TFTP. Example:
 
       sudo dnsmasq --no-daemon --listen-address=192.168.88.10 \
         --bind-interfaces -p0 --dhcp-authoritative \
@@ -137,21 +185,31 @@ firmware partition. The only write is the one-time RouterBOOT boot override.
 
 - [ ] Netboot the stock hAP ac² initramfs first (SPI CS GPIO54).
 - [ ] If `/proc/mtd` is empty, retry with the hAP ac³ initramfs (SPI CS GPIO12).
+      If probing fails confusingly, check dmesg for GPIO-hog conflicts: the
+      borrowed DTS hogs pins (hAP ac² hogs GPIO2 for USB power) that may
+      collide with this board's wiring.
 - [ ] If flash probes, dump over SSH (adjust mtd indexes):
 
       cat /proc/mtd
       dd if=/dev/mtdX of=/tmp/dtb_config.bin
-      dd if=/dev/mtd0 of=/tmp/full-flash.bin
-      sha256sum /tmp/dtb_config.bin /tmp/full-flash.bin
+      dd if=/dev/mtd0 of=/tmp/full-flash-1.bin
+      dd if=/dev/mtd0 of=/tmp/full-flash-2.bin
+      sha256sum /tmp/dtb_config.bin /tmp/full-flash-*.bin
       scp root@192.168.1.1:/tmp/dtb_config.bin .
-      scp root@192.168.1.1:/tmp/full-flash.bin .
+      scp root@192.168.1.1:/tmp/full-flash-1.bin .
 
+- [ ] Compare the two full-flash hashes; on a mismatch re-read (the dump is
+      the ultimate rollback artifact). Set a root password on the netbooted
+      initramfs (`passwd`) or pipe the dump with `nc` — `scp` against the
+      empty-password default is interactive-only.
 - [ ] Decompile on the laptop:
       `dtc -I dtb -O dts dtb_config.bin > dtb_config.dts`.
 - [ ] Extract: SPI CS/pins, UART pins, QCA8072 PHY addresses/ports, SFP I²C
       bus/pins, USB/mPCIe power GPIOs, LED/button GPIOs.
-- [ ] If neither initramfs probes flash: trace the flash wiring, build a
-      minimal probe DTS, or use an SPI clip as the last resort.
+- [ ] If neither initramfs probes flash: read the flash with the SPI clip
+      (board unpowered, zero writes) to obtain `dtb_config` and the full
+      dump; or trace the flash wiring and build a minimal probe DTS for
+      netboot.
 - [ ] Restore RouterBOOT settings and boot RouterOS:
 
       /system routerboard settings set boot-device=nand-if-fail-then-ethernet
@@ -175,9 +233,11 @@ Create `target/linux/ipq40xx/dts/qcom-ipq4019-netmetal-ac2.dts`, compatible
 - [ ] USB2/USB3 PHYs and controllers; USB power GPIO hog; miniPCIe power hog.
 - [ ] Switch: `qca,ipq4019-qca8337n`, PSGMII ethphy, QCA8072 PHY package
       (`qcom,qca8072-package`, `qcom,package-mode = "psgmii"`), port mapping;
-      ether1 label; SFP node (`sff,sfp`) + I²C; combo-port mode.
-- [ ] Wi-Fi `wifi0`/`wifi1` enabled; no static calibration variant (the
-      hotplug provides the per-device BDF).
+      ether1 label; SFP node (`sff,sfp`) + I²C; ether1/SFP are independent
+      ports (no combo handling).
+- [ ] Wi-Fi `wifi0`/`wifi1` enabled with
+      `qcom,calibration-variant = "MikroTik-NetMetal-ac2"` (the in-tree
+      pattern); the per-device BDF still comes from the hotplug.
 - [ ] 8 LEDs (power, SFP, ETH, 5 signal), reset button, default states.
 - [ ] UART pinctrl for the console.
 - [ ] `label-mac-device` and aliases.
@@ -201,10 +261,14 @@ initramfs boots with all peripherals probed.
       endef
       TARGET_DEVICES += mikrotik_netmetal-ac2
 
-- [ ] Add `mikrotik,netmetal-ac2` to both cases in
-      `target/linux/ipq40xx/base-files/etc/hotplug.d/firmware/11-ath10k-caldata`.
+- [ ] Add `mikrotik,netmetal-ac2` to all four mikrotik case blocks in
+      `target/linux/ipq40xx/base-files/etc/hotplug.d/firmware/11-ath10k-caldata`
+      (pre-cal a000000/a800000 at 0x0/0x8000, board a000000/a800000 at
+      0x2f20/0xaf20).
 - [ ] Add board defaults in `target/linux/ipq40xx/base-files/etc/board.d/`
-      (`01_leds`, `02_network`; decide LAN/WAN mapping for ether1/SFP).
+      (`01_leds`, `02_network`; decide LAN/WAN mapping for ether1/SFP —
+      typical installs run LTE WAN with ether1/SFP as LAN; ether1 carries
+      PoE-in).
 - [ ] Build target `ipq40xx/mikrotik`, device `mikrotik_netmetal-ac2`.
 - [ ] Confirm both `...-initramfs-kernel.bin` and
       `...-squashfs-sysupgrade-v7.bin`; check size against the 15 MiB
@@ -220,8 +284,14 @@ metadata is correct.
 - [ ] Check `/proc/mtd`, dmesg for oops/warnings, PHY probe, SFP insert/remove,
       USB enumeration (`lsusb`), Wi-Fi radios, BDF files and MAC addresses.
 - [ ] Test ether1 and the SFP copper module; run `iperf3`.
+- [ ] Fiber-mode validation with the 1000BASE-X module + optical loopback:
+      link up (disable 1000BASE-X autoneg if the loopback link stalls),
+      DDMI via `ethtool -m`, LOS toggles when the loopback is pulled,
+      ingress/egress counters move (frames loop back on the same port).
 - [ ] Test the LTE modem (AT, MBIM/QMI).
 - [ ] Iterate the DTS until all blocks probe cleanly.
+- [ ] Collect PR evidence as you go: RAM-boot dmesg, `/proc/mtd`, BDF files,
+      MAC addresses, `lsusb`, iperf3 numbers.
 
 Acceptance: all blocks present; no panics; Ethernet, Wi-Fi and modem work in
 RAM.
@@ -233,16 +303,25 @@ RAM.
 - [ ] If the flash is ignored:
       `echo 1 > /sys/firmware/mikrotik/soft_config/commit`.
 - [ ] Reboot; verify the image boots from flash.
+- [ ] Capture flash-boot dmesg and the sysupgrade log for the PR.
 - [ ] Run the test matrix (section 9); 10 cold boots.
-- [ ] Test Netinstall recovery; document it.
 
-Acceptance: stable flash boot; test matrix pass; recovery proven.
+Acceptance: stable flash boot; test matrix pass. The Netinstall recovery
+test moved to Phase 8 so Phase 6 does not need a second reflash.
 
 ### Phase 6 — LTE and eSIM
 
+Modem enumeration and data are upstream-PR requirements; eSIM (`lpac`) and
+any modem firmware upgrade are downstream extras and can follow the PR.
+
 - [ ] Determine the modem mode. It is currently MBIM
       (`AT+QCFG="usbnet",2`), stored in modem NVRAM. Either include MBIM
-      support or switch to QMI (`AT+QCFG="usbnet",0`, then reboot).
+      support or switch to QMI (`AT+QCFG="usbnet",0`, then reboot). The
+      switch persists: set it back before any RouterOS rollback, or rely on
+      RouterOS 7.25 handling both modes.
+- [ ] Verify the AT/DM serial ports enumerate via `kmod-usb-serial-option`
+      (`option.c` carries a `QUECTEL_PRODUCT_EP06` entry for `2C7C:0306`);
+      fallback: `usbserial` `new_id` with the VID:PID.
 - [ ] Configure the APN, IPv4/IPv6, roaming and band policy; test throughput.
 - [ ] eSIM: use a physical eUICC card (the board has no onboard eSIM and no
       `sim-slot=esim`). Install `lpac` (2.3.0 in 25.12) and use the AT backend
@@ -257,17 +336,34 @@ physical eUICC is available); the firmware procedure is documented.
 
 ### Phase 7 — Upstreaming
 
-- [ ] Split into clean patches: DTS, image entry, calibration hotplug, board.d.
-- [ ] Commit messages, `Signed-off-by`, `checkpatch`.
-- [ ] Open a PR to `openwrt/openwrt` with test logs and hardware details.
-- [ ] Optionally add a Table of Hardware entry.
+- [ ] Rebase onto latest `openwrt/openwrt` master; rebuild and re-verify the
+      images.
+- [ ] House convention: one `ipq40xx: add support for MikroTik NetMetal ac2`
+      commit containing DTS, image entry, board.d and the caldata hotplug;
+      separate commits only for shared target infrastructure changes (if any).
+- [ ] Commit body per house style: hardware description, flash layout,
+      Installation (RouterBOOT `try-ethernet-once-then-nand`, netboot the
+      initramfs, `sysupgrade -n` the `-v7` image), Return to stock
+      (Netinstall), test evidence.
+- [ ] `Signed-off-by` (DCO); clean under `scripts/checkpatch.pl --strict`.
+- [ ] Evidence bundle: RAM + flash dmesg, `/proc/mtd`, BDF extraction proof,
+      MACs, iperf3 on ether1 and SFP copper, SFP fiber loopback counters
+      (state the loopback limitation honestly in the PR), Wi-Fi both bands,
+      LTE data session, LED/button behaviour, sysupgrade and
+      config-preservation logs, cold boots.
+- [ ] Open the PR on the GitHub mirror; ping the `target/ipq40xx`
+      maintainers; address review comments.
+- [ ] Publish the OpenWrt wiki Table of Hardware page (install, recovery,
+      serial pinout, photos); cross-link from the PR description.
 
-Acceptance: PR green; review comments addressed.
+Acceptance: PR merged (or review-ready with all comments addressed); ToH
+page live; the device appears in the firmware selector automatically.
 
 ### Phase 8 — Recovery and rollback
 
 - [ ] Netinstall RouterOS: reset-button boot, netinstall, restore config,
-      verify the license.
+      verify the license. Re-flash the OpenWrt sysupgrade image afterwards
+      if OpenWrt is the end state.
 - [ ] Full-flash restore via SPI clip (procedure documented).
 - [ ] If OpenWrt fails to boot: netboot initramfs, reflash, or Netinstall.
 
@@ -281,9 +377,10 @@ Acceptance: documented, rehearsed; recovery time acceptable.
   ath10k does not expose the Wave-2 MU-MIMO/beamforming extras; expect
   hAP ac²-class performance.
 - Calibration: the target's `11-ath10k-caldata` extracts the per-device BDFs
-  from `hard_config/wlan_data` (2.4 GHz at 0x2f20, 5 GHz at 0xaf20 in the
-  hard-config TLV). Add `mikrotik,netmetal-ac2` to both the pre-cal and
-  board-2 cases.
+  from `hard_config/wlan_data` (pre-cal at 0x0/0x8000, board at 0x2f20/0xaf20;
+  a000000 = 2.4 GHz, a800000 = 5 GHz). Add `mikrotik,netmetal-ac2` to all
+  four case blocks and set `qcom,calibration-variant` in the DTS as the
+  in-tree boards do.
 - If the BDF extraction is missing, the driver may fall back to a generic BDF;
   Wi-Fi can still work but calibration/regulatory limits may be wrong. Verify
   `dmesg` and the generated `board-ahb-*.wifi.bin`.
@@ -326,13 +423,15 @@ eSIM:
 | --- | --- | --- |
 | Boot | 10 cold boots, DC and PoE | Always boots OpenWrt |
 | Ethernet | 1G link, iperf3 both directions | Line-rate, no errors |
-| SFP | Copper RJ45 module, fiber module if available, DDMI | Link + traffic, no I²C errors |
+| SFP | Copper RJ45 module, 1000BASE-X fiber module + optical loopback, DDMI | Link up + looped traffic, no I²C errors; two-station iperf3 if a partner device is available |
 | Wi-Fi 2.4 | 20/40 MHz, WPA2/WPA3, clients | Association + stable throughput |
 | Wi-Fi 5 | 20/40/80 MHz, DFS, WPA2/WPA3 | Association + stable throughput |
 | LTE | MBIM/QMI, APN, IPv4/IPv6, CA | Stable data, expected throughput |
 | eSIM | Provision/activate/delete/reboot | Profile persists, data works |
 | LEDs | All 8 LEDs | Correct functions |
 | Reset | Button | Reboot/failsafe as configured |
+| Failsafe | Reset button → failsafe mode | Failsafe reachable at 192.168.1.1 |
+| Sysupgrade | OpenWrt → OpenWrt | Config preserved, clean boot |
 | USB-A | Storage device | Enumerates and mounts |
 | miniPCIe | Modem power cycle | Modem returns after reboot |
 | Thermal | 1 h load | No throttling/oops |
@@ -343,8 +442,9 @@ eSIM:
 | --- | --- | --- |
 | Wrong flash layout/partition write | Bricked RouterBOOT | Full flash dump first; `dtb_config`; RAM bring-up before flash; SPI clip recovery |
 | RouterBOOT v7 flash/netboot incompatibility | No boot | Use `-sysupgrade-v7.bin`; serial console; soft_config commit; Netinstall |
+| RouterBOOT downgrade below 7.19.6 | Bootloop on non-ROS kernels | Freeze RouterOS/RouterBOOT (Phase 0); target verified at 7.25.2; never downgrade |
 | Device-mode locks RouterBOOT after upgrade | Cannot change boot settings | Re-check `/system device-mode print`; physical confirmation if needed |
-| SFP combo wiring unknown | SFP unusable | `dtb_config`; qca807x SFP support; test copper and fiber |
+| SFP wiring unknown | SFP unusable | ether1/SFP verified independent; `dtb_config`; qca807x SFP support; test copper and fiber |
 | Missing Wi-Fi BDF entry | Wrong calibration/power | Add board to `11-ath10k-caldata`; verify generated BDF |
 | 16 MB flash too small | Image does not fit | 25.12 hAP ac² image is ~8.2 MB; keep package budget, trim LuCI/extras |
 | Modem firmware upgrade bricks EP06 | No LTE | Only if eSIM requires it; QFirehose, stable power, documented rollback |
@@ -357,7 +457,10 @@ eSIM:
    the `config.rsc` export, verify the license.
 2. **OpenWrt boot failure:** netboot the initramfs, inspect, reflash the
    sysupgrade image, or Netinstall RouterOS.
-3. **Bootloader damage:** restore the full 16 MB dump with an SPI clip and
+3. **RouterBOOT damage:** power on with reset already pressed to load the
+   backup RouterBOOT loader (per the manual), then Netinstall or repair the
+   main loader.
+4. **Flash damage:** restore the full 16 MB dump with an SPI clip and
    CH341A (or equivalent); verify the RouterBOOT area byte-for-byte.
 
 ## 12. Open questions
@@ -379,8 +482,14 @@ eSIM:
   - `dts/qcom-ipq4018-hap-ac2.dts`
   - `dts/qcom-ipq4019-hap-ac3-lte6-kit.dts`
   - `base-files/etc/hotplug.d/firmware/11-ath10k-caldata`
-- OpenWrt commit `99cfba0` — RouterBOOT v7 NOR sysupgrade.
-- OpenWrt commit `4d4462c` / PR #4679 — dynamic MikroTik BDF loading.
+- OpenWrt wiki: "Common Procedures for MikroTik RouterBoard Products" —
+  documents `-sysupgrade-v7.bin` for recent RouterBOOT v7 bootloaders
+  (tested on `routerboard-mapl-2nd`) and the RouterBOOT 7.19.6 bootloop fix.
+- MikroTik forum: "Fixes for booting non ROS kernels (eg. OpenWRT) in 7.19.6
+  and 7.20".
+- OpenWrt PR #4679 — dynamic MikroTik BDF loading (closed unmerged; the
+  mechanism landed in-tree: `board-ahb-*.wifi.bin` naming plus the sysfs
+  `wlan_data` extraction).
 - OpenWrt forum: "Support for MikroTik hAP ac2", "Mikrotik RouterOS v7.x and
   OpenWrt sysupgrade", "IPQ-4019 based Mikrotiks ie Netmetal ac2?".
 - MikroTik NetMetal ac² product page and user manual.
@@ -399,3 +508,5 @@ eSIM:
 | 2026-12-09 | Read-only reconnaissance completed; port judged feasible. |
 | 2026-12-09 | Strategy: dump `dtb_config` via netboot before any flash write. |
 | 2026-12-10 | Repository created; plan drafted; GPL-2.0-only license. |
+| 2026-12-10 | Plan review: RouterBOOT freeze (≥ 7.19.6), netinstall dry-run in Phase 0, SPI-clip read fallback, caldata 4 blocks, calibration-variant kept, ether1/SFP confirmed independent. |
+| 2026-12-10 | Goal set: first-class upstreamable support for the general audience; plan adjusted (upstream-first strategy, no-new-kernel-patches rule, PR evidence checklist, single-commit convention, ToH deliverable). |
