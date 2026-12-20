@@ -128,7 +128,7 @@ Expected 16 MB SPI NOR layout (to be confirmed from the DTB and flash dump):
 - [ ] Record baseline: `/system resource print`, `/system routerboard print`,
       `/system device-mode print`, `/interface print`, `/export show-sensitive`.
 - [ ] Run the read-only backup tool from the `mikrotik_tools` repo:
-      `poetry run python mikrotik_backup.py 172.16.0.254`.
+      `poetry run python mikrotik_backup.py <router-ip>`.
 - [ ] Store backups offline: config export, license info, netinstall notes.
 - [ ] Pre-download the recovery set: `routeros-7.25.2-arm.npk` **and**
       `wifi-qcom-ac-7.25.2-arm.npk` (netinstall with only the base NPK gives
