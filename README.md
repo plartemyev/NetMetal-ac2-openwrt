@@ -14,8 +14,9 @@ a merged PR to `openwrt/openwrt` and a Table of Hardware page.
 - **Hardware spec and clean-room patch: complete** (2026-12-21, offline) —
   sanitized spec in `docs/hardware-spec.md`; board-support patch against
   OpenWrt snapshot in `patches/openwrt-0001-ipq40xx-add-support-for-MikroTik-NetMetal-ac2.patch`.
-- **Build/hardware validation: pending** — not yet built or booted on the
-  device.
+- **Snapshot build: complete** (2026-12-22, Linux 6.18.68) — initramfs and
+  sysupgrade images built and fit the 15 MiB firmware partition; hardware
+  boot validation pending.
 - **Verdict: feasible, but not supported by OpenWrt upstream today.**
 
 OpenWrt has no NetMetal ac² board DTS or device entry. The work is a board
