@@ -336,8 +336,8 @@ physical eUICC is available); the firmware procedure is documented.
 
 ### Phase 7 — Upstreaming
 
-- [ ] Rebase onto latest `openwrt/openwrt` master; rebuild and re-verify the
-      images.
+- [ ] Rebase onto latest `openwrt/openwrt` snapshot (`master`); rebuild and
+      re-verify the images.
 - [ ] House convention: one `ipq40xx: add support for MikroTik NetMetal ac2`
       commit containing DTS, image entry, board.d and the caldata hotplug;
       separate commits only for shared target infrastructure changes (if any).
@@ -511,3 +511,5 @@ eSIM:
 | 2026-12-10 | Plan review: RouterBOOT freeze (≥ 7.19.6), netinstall dry-run in Phase 0, SPI-clip read fallback, caldata 4 blocks, calibration-variant kept, ether1/SFP confirmed independent. |
 | 2026-12-10 | Goal set: first-class upstreamable support for the general audience; plan adjusted (upstream-first strategy, no-new-kernel-patches rule, PR evidence checklist, single-commit convention, ToH deliverable). |
 | 2026-12-21 | Phase 1 flash backup obtained over netboot: double-read full 16 MiB dump (identical SHA-256) + real `dtb_config`; flash confirmed GD25Q128. Post-boot read failure root cause: hAP ac3 LTE6 board.d drove GPIO45 low as an LTE antenna switch, but on NetMetal ac² GPIO45 is SPI CS1 for the `spi-ts@1` temperature sensor, causing SPI bus contention; holding GPIO45 high fixes reads. Real DTB also shows the temperature sensor node and unusual SPI pinmux to reconcile in the board DTS. |
+| 2026-12-21 | Target base fixed to OpenWrt snapshot (`master`), not a stable release; clean-room implementation targets `tmp/openwrt-snapshot` (kernel 6.18). |
+| 2026-12-21 | Offline hardware spec (`docs/hardware-spec.md`) and clean-room snapshot board-support patch produced; DTS compiles, checkpatch clean, not yet built or hardware-validated. |

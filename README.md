@@ -11,7 +11,11 @@ a merged PR to `openwrt/openwrt` and a Table of Hardware page.
 - **Flash backup: complete** (2026-12-21) — full 16 MiB dump and real
   `dtb_config` obtained over netboot, verified by repeat-read hash; raw dumps
   are stored offline only (not committed).
-- **Port: not started.**
+- **Hardware spec and clean-room patch: complete** (2026-12-21, offline) —
+  sanitized spec in `docs/hardware-spec.md`; board-support patch against
+  OpenWrt snapshot in `patches/openwrt-0001-ipq40xx-add-support-for-MikroTik-NetMetal-ac2.patch`.
+- **Build/hardware validation: pending** — not yet built or booted on the
+  device.
 - **Verdict: feasible, but not supported by OpenWrt upstream today.**
 
 OpenWrt has no NetMetal ac² board DTS or device entry. The work is a board
@@ -58,7 +62,9 @@ SIM data are deliberately omitted.
 | `README.md` | Overview and current status |
 | `PLAN.md` | Phased porting plan, checklists, runbooks, risks |
 | `COPYING`, `LICENSES/GPL-2.0` | GPL-2.0-only, same license as OpenWrt |
-| `patches/`, `scripts/`, `docs/` | Planned; not created yet |
+| `docs/hardware-spec.md` | Sanitized offline reverse-engineering hardware spec |
+| `docs/clean-room.md` | Clean-room separation record and deliverables |
+| `patches/openwrt-0001-ipq40xx-add-support-for-MikroTik-NetMetal-ac2.patch` | Clean-room OpenWrt snapshot board-support patch |
 
 ## Ground rules
 
