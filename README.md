@@ -8,6 +8,9 @@ a merged PR to `openwrt/openwrt` and a Table of Hardware page.
 ## Status
 
 - **Research: complete** (2026-12-09, read-only access, RouterOS 7.25.2).
+- **Flash backup: complete** (2026-12-21) — full 16 MiB dump and real
+  `dtb_config` obtained over netboot, verified by repeat-read hash; raw dumps
+  are stored offline only (not committed).
 - **Port: not started.**
 - **Verdict: feasible, but not supported by OpenWrt upstream today.**
 
@@ -26,7 +29,7 @@ SIM data are deliberately omitted.
 | Board | `RBD23UGS-5HPacD2HnD` (NetMetal ac², `-NM` = no factory modem) |
 | SoC | Qualcomm IPQ-4019, 4× Cortex-A7, 716 MHz nominal |
 | RAM | 256 MB |
-| Flash | 16 MB SPI NOR (Winbond W25Q128 per teardown) |
+| Flash | 16 MB SPI NOR (GigaDevice GD25Q128, JEDEC `c8 40 18`; earlier teardown said Winbond W25Q128) |
 | Wi-Fi 2.4 GHz | IPQ4019, 802.11b/g/n, 2×2:2, 300 Mbit/s |
 | Wi-Fi 5 GHz | IPQ4019, 802.11a/n/ac, 2×2:2, 80 MHz, 867 Mbit/s |
 | Ethernet | QCA8072: 1× GbE (PoE-in) + 1× SFP; independent ports, SFP currently holds a copper RJ45 module |

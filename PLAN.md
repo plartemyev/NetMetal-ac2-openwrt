@@ -46,7 +46,7 @@ RouterOS/OpenWrt dual-boot, migrating the RouterOS license.
 | Board | `RBD23UGS-5HPacD2HnD` (NetMetal ac², product `...-NM`) |
 | SoC | Qualcomm IPQ-4019, 4× Cortex-A7, 716 MHz nominal |
 | RAM | 256 MB |
-| Flash | 16 MB SPI NOR (Winbond W25Q128 per teardown) |
+| Flash | 16 MB SPI NOR (GigaDevice GD25Q128, JEDEC `c8 40 18`; teardown had said Winbond W25Q128) |
 | Wi-Fi 2.4 GHz | IPQ4019, 802.11b/g/n, 2×2:2, 300 Mbit/s |
 | Wi-Fi 5 GHz | IPQ4019, 802.11a/n/ac, 2×2:2, 80 MHz, 867 Mbit/s |
 | Ethernet | QCA8072: 1× GbE (PoE-in) + 1× SFP; independent ports (SFP currently holds a copper RJ45 module → 2 usable Ethernet ports) |
@@ -510,3 +510,4 @@ eSIM:
 | 2026-12-10 | Repository created; plan drafted; GPL-2.0-only license. |
 | 2026-12-10 | Plan review: RouterBOOT freeze (≥ 7.19.6), netinstall dry-run in Phase 0, SPI-clip read fallback, caldata 4 blocks, calibration-variant kept, ether1/SFP confirmed independent. |
 | 2026-12-10 | Goal set: first-class upstreamable support for the general audience; plan adjusted (upstream-first strategy, no-new-kernel-patches rule, PR evidence checklist, single-commit convention, ToH deliverable). |
+| 2026-12-21 | Phase 1 flash backup obtained over netboot: double-read full 16 MiB dump (identical SHA-256) + real `dtb_config`; flash confirmed GD25Q128. Post-boot read failure root cause: hAP ac3 LTE6 board.d drove GPIO45 low as an LTE antenna switch, but on NetMetal ac² GPIO45 is SPI CS1 for the `spi-ts@1` temperature sensor, causing SPI bus contention; holding GPIO45 high fixes reads. Real DTB also shows the temperature sensor node and unusual SPI pinmux to reconcile in the board DTS. |
