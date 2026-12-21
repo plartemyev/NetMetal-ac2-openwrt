@@ -153,10 +153,12 @@ Expected 16 MB SPI NOR layout (to be confirmed from the DTB and flash dump):
       A full two-station fiber test needs an SFP media converter + a second
       matching module, or any SFP-capable switch/router — optional, not a
       PR blocker.
-- [ ] Have a recovery kit ready: SOIC-8/16 clip + CH341A (or equivalent) and
-      the full-flash restore procedure. Verify 3.3 V on all programmer I/O
-      lines (classic black CH341A modules drive ~5 V) and program with the
-      board unpowered.
+- [ ] Have a last-resort recovery kit ready: SOIC-8/16 clip + CH341A (or
+      equivalent) and the full-flash restore procedure. Verify 3.3 V on all
+      programmer I/O lines (classic black CH341A modules drive ~5 V) and
+      program with the board unpowered. Do not plan an SPI-clip read or
+      flash unless absolutely necessary; prefer Netinstall and the backup
+      RouterBOOT loader.
 - [ ] Do not start Phase 1 without a tested recovery plan.
 
 Acceptance: backups verified; recovery set downloaded; netinstall entry
@@ -206,10 +208,9 @@ firmware partition. The only write is the one-time RouterBOOT boot override.
       `dtc -I dtb -O dts dtb_config.bin > dtb_config.dts`.
 - [ ] Extract: SPI CS/pins, UART pins, QCA8072 PHY addresses/ports, SFP I²C
       bus/pins, USB/mPCIe power GPIOs, LED/button GPIOs.
-- [ ] If neither initramfs probes flash: read the flash with the SPI clip
-      (board unpowered, zero writes) to obtain `dtb_config` and the full
-      dump; or trace the flash wiring and build a minimal probe DTS for
-      netboot.
+- [ ] If neither initramfs probes flash: trace the flash wiring and build a
+      minimal probe DTS for netboot; use the SPI clip (board unpowered) only
+      as a last resort to obtain `dtb_config` and the full dump.
 - [ ] Restore RouterBOOT settings and boot RouterOS:
 
       /system routerboard settings set boot-device=nand-if-fail-then-ethernet
@@ -306,8 +307,9 @@ RAM.
 - [ ] Capture flash-boot dmesg and the sysupgrade log for the PR.
 - [ ] Run the test matrix (section 9); 10 cold boots.
 
-Acceptance: stable flash boot; test matrix pass. The Netinstall recovery
-test moved to Phase 8 so Phase 6 does not need a second reflash.
+Acceptance: stable flash boot; test matrix pass; flashing verification
+matrix in Phase 8 passes. The Netinstall recovery test moved to Phase 8 so
+Phase 6 does not need a second reflash.
 
 ### Phase 6 — LTE and eSIM
 
@@ -361,13 +363,51 @@ page live; the device appears in the firmware selector automatically.
 
 ### Phase 8 — Recovery and rollback
 
-- [ ] Netinstall RouterOS: reset-button boot, netinstall, restore config,
-      verify the license. Re-flash the OpenWrt sysupgrade image afterwards
-      if OpenWrt is the end state.
-- [ ] Full-flash restore via SPI clip (procedure documented).
-- [ ] If OpenWrt fails to boot: netboot initramfs, reflash, or Netinstall.
+- [ ] Netinstall RouterOS from flashed OpenWrt: reset-button boot, serve
+      `routeros-7.25.2-arm.npk` and `wifi-qcom-ac-7.25.2-arm.npk`, complete
+      Netinstall, and verify RouterOS boots with Wi-Fi, license, device-mode
+      (`routerboard: yes`) and RouterBOOT 7.25.2 unchanged. Restore the
+      `config.rsc` export and verify LTE, Ethernet, Wi-Fi and tunnels.
+- [ ] Repeat Netinstall from a failed-boot state if one occurs naturally;
+      otherwise verify the reset-button Netinstall entry is reachable again
+      after a reboot without writing flash.
+- [ ] Verify the backup RouterBOOT loader entry (reset held before power) as
+      the bootloader-level fallback before considering the SPI clip.
+- [ ] If OpenWrt fails to boot: netboot the initramfs, inspect/reflash the
+      sysupgrade image, or Netinstall RouterOS.
+- [ ] Full-flash restore via SPI clip is a last resort only: do not perform
+      a routine read/flash rehearsal. Use it only if Netinstall and the
+      backup RouterBOOT loader cannot recover the unit; restore the verified
+      16 MiB dump to the unpowered board, verify the whole-dump checksum and
+      RouterBOOT area byte-for-byte, then confirm RouterOS boots.
+- [ ] After recovery, re-flash the OpenWrt sysupgrade image if OpenWrt is
+      the desired end state.
 
-Acceptance: documented, rehearsed; recovery time acceptable.
+#### Flashing and recovery verification matrix
+
+Common preconditions: full 16 MiB dump verified and stored offline (not in
+git), RouterOS config export/license/recovery NPKs available, RouterBOOT
+7.25.2 frozen, maintenance window approved, and serial console available if
+possible. Record RouterBOOT state (`/system routerboard print` in RouterOS),
+`/proc/mtd`, image SHA-256 and dmesg for each write method; keep device-unique
+data out of git.
+
+| ID | Method / entry state | Procedure | Pass criteria | Fallback |
+| --- | --- | --- | --- | --- |
+| M1 | RAM-only netboot from RouterOS | Set `boot-device=try-ethernet-once-then-nand` + `boot-protocol=bootp`, serve initramfs as `vmlinux` over BOOTP/TFTP | Initramfs boots; `/proc/mtd`, DTB and all peripherals probe; no flash writes | Reboot to RouterOS; restore `boot-device=nand-if-fail-then-ethernet` |
+| M2 | Primary install from initramfs | `sysupgrade -n ...-squashfs-sysupgrade-v7.bin`; commit `soft_config` if flash is ignored; reboot | OpenWrt boots from flash; 10/10 cold boots (DC and PoE); expected `/proc/mtd`; image fits partition | Netboot initramfs and reflash, or Netinstall |
+| M3 | OpenWrt → OpenWrt sysupgrade | `sysupgrade` preserving config, then `sysupgrade -n`; test failsafe via reset button | Config preserved; clean boot; failsafe reachable at 192.168.1.1; `led-failsafe` behaves | Failsafe or initramfs reflash, or Netinstall |
+| M4 | Legacy non-v7 image / unsupported check | Do not install `-sysupgrade.bin` on RouterBOOT v7 as a normal method; document it as unsupported and verify only the `-v7` image is used | Install instructions and wiki explicitly require `sysupgrade-v7.bin` on RouterBOOT v7 | Use `-v7` image |
+| M5 | Return to stock via Netinstall | Reset-button RouterBOOT entry; serve both RouterOS NPKs; Netinstall; verify stock boot; restore config; re-check license/device-mode/RouterBOOT version | RouterOS + Wi-Fi package boot; license valid; RouterBOOT 7.25.2 unchanged; config restored; LTE/Wi-Fi/tunnels work | Repeat Netinstall; backup RouterBOOT loader |
+| M6 | Backup RouterBOOT loader | Reset held before power per manual; load loader; Netinstall or repair main loader | Loader reachable or procedure confirmed per manual; unit recovers without SPI clip | SPI clip restore (last resort) |
+| M7 | SPI clip full-flash restore (last resort) | Only if M5/M6 fail and unit is otherwise unrecoverable: board unpowered, 3.3 V verified, restore 16 MiB dump, verify checksum/RouterBOOT bytes | Byte-for-byte restore and RouterOS boot | None (final recovery) |
+
+SPI-clip policy: the clip is a rescue-only tool, not a routine verification
+step; do not perform an SPI-clip read or flash unless absolutely necessary.
+
+Acceptance: Netinstall recovery documented and rehearsed; SPI-clip restore
+documented as last resort only; verification matrix results and recovery
+times recorded without device-unique data.
 
 ## 7. Wi-Fi plan
 
@@ -460,8 +500,10 @@ eSIM:
 3. **RouterBOOT damage:** power on with reset already pressed to load the
    backup RouterBOOT loader (per the manual), then Netinstall or repair the
    main loader.
-4. **Flash damage:** restore the full 16 MB dump with an SPI clip and
-   CH341A (or equivalent); verify the RouterBOOT area byte-for-byte.
+4. **Flash damage (last resort only):** use an SPI clip and CH341A (or
+   equivalent) only if Netinstall and the backup RouterBOOT loader cannot
+   recover the unit; restore the full 16 MB dump, verify the RouterBOOT area
+   byte-for-byte, and confirm RouterOS boots.
 
 ## 12. Open questions
 
@@ -514,3 +556,4 @@ eSIM:
 | 2026-12-21 | Target base fixed to OpenWrt snapshot (`master`), not a stable release; clean-room implementation targets `tmp/openwrt-snapshot` (kernel 6.18). |
 | 2026-12-21 | Offline hardware spec (`docs/hardware-spec.md`) and clean-room snapshot board-support patch produced; DTS compiles, checkpatch clean, not yet built or hardware-validated. |
 | 2026-12-22 | Full OpenWrt snapshot build for `mikrotik_netmetal-ac2` succeeded (Linux 6.18.68); initramfs 8,015,148 bytes and sysupgrade/sysupgrade-v7 8,454,715 bytes fit the 15 MiB firmware partition; hardware boot still pending. |
+| 2026-12-22 | Added flashing/recovery verification matrix; SPI clip explicitly last-resort only, not routine verification/rehearsal. |
