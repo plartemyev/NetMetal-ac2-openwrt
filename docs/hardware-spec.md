@@ -141,7 +141,13 @@ combo PHY node (`sfp = <&sfp>` on `ethphy4`), which is what `qca807x` expects
 for its `qca807x_sfp_ops` insertion/removal handling.
 
 SFP module present in the unit at capture time was a copper RJ45 module
-(OptTech OTSFP-TX); fiber-mode validation is still a later hardware task.
+(OptTech OTSFP-TX). On RAM bring-up its EEPROM and `sff,sfp` state machine
+were readable (I²C, module present, LOS), but `sfp_select_interface()`
+selects `PHY_INTERFACE_MODE_SGMII` from its 1000BASE-T capability and the
+in-tree `qca807x_sfp_insert()` accepts only `1000BASEX`/`100BASEX`, so it is
+rejected with `Incompatible SFP module inserted`. There is no DT-only
+override; a 1000BASE-X fiber module + optical loopback is still required to
+validate the SFP data path.
 
 ## 4. PCIe/USB and LTE
 
@@ -150,23 +156,31 @@ SFP module present in the unit at capture time was a copper RJ45 module
 | USB controllers | `usb3@8a00000` (xHCI host) and `usb2@6000000` (xHCI host) | verified |
 | USB speed | HS/USB 2.0 only; vendor DTB leaves USB3 SS PHY disabled | verified |
 | miniPCIe modem | Quectel EP06-E, USB `2c7c:0306`, MBIM | verified |
-| miniPCIe controller | `usb3@8a00000` path (probe enumerated EP06 on bus 1) | verified |
+| miniPCIe controller | `usb3@8a00000` path (EP06 on USB bus 1) | verified |
 | USB-A controller | expected `usb2@6000000` path | open (verify with device) |
-| USB power enable | GPIO44, active low power-off (drive high to enable) | verified on borrowed DTS probe |
-| miniPCIe power enable | GPIO51, active low power-off (drive high to enable) | verified via EP06 enumeration |
+| USB power enable | GPIO44, active low power-off (drive high to enable) | verified on 6.18 RAM bring-up |
+| miniPCIe power enable | GPIO51, active low power-off (drive high to enable) | verified on 6.18 RAM bring-up |
+| LTE/modem reset | GPIO49, active-high reset (drive low to release) | verified on 6.18 RAM bring-up |
 
-Vendor DTB names these `usb-power-off` (GPIO44) and `mpcie-power-off`
-(GPIO51) with active-low flags. Existing upstream hAP ac³ LTE6 DTS hog both
-lines output-high with `GPIO_ACTIVE_HIGH`; the probe with that DTS enumerated
-the EP06, confirming that driving both high enables power.
+Vendor DTB names GPIO44/51 `usb-power-off` and `mpcie-power-off` with
+active-low flags. Existing upstream hAP ac³ LTE6 DTS hogs both lines
+output-high with `GPIO_ACTIVE_HIGH`; driving both high enables power.
 
-The miniPCIe slot is USB 2.0 only (not PCIe). Do not enable the USB3 SS PHY
-unless hardware validation shows USB3 wiring; follow the hAP ac²-style
-USB2/USB3-HS setup or leave the SS PHY disabled as in the vendor DTB.
+GPIO49 is not described in the vendor `leds-rb` node, but the hAP ac³ LTE6
+board default identifies it as LTE reset: RouterBoot leaves it output-high
+(reset asserted), which prevents the EP06 from enumerating. Hogging GPIO49
+output-low (`GPIO_ACTIVE_HIGH`, line `LTE reset`) lets the EP06 enumerate on
+the `usb3` host controller at ~5 s: `2c7c:0306`, four `option` serial ports
+(AT on `ttyUSB2`), `cdc_mbim` `/dev/cdc-wdm0` and `wwan0`. `ATI` reports
+`EP06ELAR03A08M4G` and `umbim caps` succeeds.
+
+The miniPCIe slot is USB 2.0 only (not PCIe). Enabling the USB3 SS PHY did
+not affect EP06 enumeration; keep the USB2/USB3-HS setup with the SS PHY
+disabled as in the vendor DTB.
 
 Modem baseline (from the Phase 0 reconnaissance): Quectel EP06-E, firmware
-`EP06ELAR03A08M4G`, currently MBIM (`AT+QCFG="usbnet",2`), AT ports enumerate
-with `option`/`cdc_acm`; no onboard eSIM and no `sim-slot=esim`.
+`EP06ELAR03A08M4G`, currently MBIM (`AT+QCFG="usbnet",2`); no onboard eSIM
+and no `sim-slot=esim`.
 
 ## 5. Wi-Fi
 
@@ -229,6 +243,8 @@ with dedicated GPIO LEDs rather than PHY LED outputs.
   referenced by the active RouterOS configuration captured here. They likely
   belong to the miniPCIe/modem/GPS option; do not claim or hog them in the
   initial DTS. **open**.
+- LTE/modem reset GPIO49 is held low in the DTS as described in section 4;
+  it is not listed in the vendor `leds-rb` node.
 - No PoE-out control, no LCD, no NAND, no MicroSD, no eMMC, no Vreg, no
   ATtiny.
 
@@ -243,11 +259,11 @@ with dedicated GPIO LEDs rather than PHY LED outputs.
 Vendor `dtb_config` declares both UART nodes with a pinctrl group on GPIO8/9
 function `blsp_uart1`; upstream hAP ac³/hAP ac²-style boards use GPIO16/17
 function `blsp_uart0` for `serial@78af000`. The borrowed hAP ac³ LTE6 DTS
-brought up `ttyMSM0` on GPIO16/17, but physical serial output was not captured
-in the offline kit. For the first DTS use the upstream hAP ac³ convention
-(GPIO16/17, `blsp_uart0`) and verify the physical header with the 3.3 V UART
-adapter in the next maintenance window. `hard_config` confirms UART hardware
-exists (`no UART: false`).
+brought up `ttyMSM0` on GPIO16/17, and the 6.18.68 initramfs initialises
+`ttyMSM0` (`78af000.serial`) with the same pinctrl, but physical serial output
+was not captured. Verify the physical header with the 3.3 V UART adapter in
+the next maintenance window. `hard_config` confirms UART hardware exists
+(`no UART: false`).
 
 ## 8. OpenWrt integration checklist (derived from spec)
 
@@ -261,7 +277,8 @@ exists (`no UART: false`).
 - GPIO45 output-high hog to keep the SPI temperature sensor deselected;
   no hAP ac³ LTE6 GPIO45 antenna-switch board.d entry.
 - USB: both host controllers as HS/USB2 with GPIO44 and GPIO51 output-high
-  power hogs; EP06 on `usb3` path; USB-A on `usb2` path.
+  power hogs and GPIO49 output-low LTE-reset hog; EP06 on `usb3` path; USB-A
+  on `usb2` path.
 - Ethernet: QCA8072 package with only PHY3 and PHY4 active, PSGMII, switch
   port 4 = `ether1` (PHY3), port 5 = `sfp1` (PHY4), other switch ports
   disabled; `ether1` gets base MAC, `sfp1` base+1.
@@ -269,6 +286,8 @@ exists (`no UART: false`).
   `tx-disable-gpios` GPIO27 active-high, `mod-def0-gpios` GPIO24 active-low,
   `los-gpios` GPIO25 active-high, no tx-fault; attach `sfp = <&sfp>` to
   `ethphy4`. Include `kmod-i2c-gpio` and `kmod-sfp` in image packages.
+  Current in-tree `qca807x` rejects copper 1000BASE-T SFP modules (SGMII);
+  validate with a 1000BASE-X fiber module.
 - LEDs/button: `gpio-leds` for GPIO0 (blue `power`/PWR), GPIO1 (green
   `user`/SFP), GPIO3 (green `link-act`/ETH), GPIO4/28/29/30/31 (green
   signal1..5 / RouterOS `led1`..`led5`); `gpio-keys` reset on GPIO5

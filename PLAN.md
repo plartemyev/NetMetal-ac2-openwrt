@@ -223,34 +223,37 @@ checksummed; the device is back on RouterOS. Do not commit raw dumps.
 Create `target/linux/ipq40xx/dts/qcom-ipq4019-netmetal-ac2.dts`, compatible
 `mikrotik,netmetal-ac2`.
 
-- [ ] `#include "qcom-ipq4019.dtsi"`, 256 MB memory, `chosen/stdout-path`.
-- [ ] TCSR nodes: Wi-Fi GLB, USB HS PHY host mode, ESS PSGMII, Wi-Fi NOC.
-- [ ] SPI NOR: `blsp1_spi1`, pinctrl + CS from the DTB, `jedec,spi-nor`,
+- [x] `#include "qcom-ipq4019.dtsi"`, 256 MB memory, `chosen/stdout-path`.
+- [x] TCSR nodes: Wi-Fi GLB, USB HS PHY host mode, ESS PSGMII, Wi-Fi NOC.
+- [x] SPI NOR: `blsp1_spi1`, pinctrl + CS from the DTB, `jedec,spi-nor`,
       16 MB partitions:
       `Qualcomm` 0x0–0x80000; `RouterBoot` 0x80000–0x100000 with
       `hard_config` (0x2000 + nvmem layout), `dtb_config`, `soft_config`;
       `firmware` 0x100000–0x1000000 with `mikrotik,minor`.
-- [ ] MACs from `macaddr_hard` nvmem.
-- [ ] USB2/USB3 PHYs and controllers; USB power GPIO hog; miniPCIe power hog.
-- [ ] Switch: `qca,ipq4019-qca8337n`, PSGMII ethphy, QCA8072 PHY package
+- [x] MACs from `macaddr_hard` nvmem.
+- [x] USB2/USB3 PHYs and controllers; USB power GPIO hog; miniPCIe power hog;
+      GPIO49 LTE-reset output-low hog.
+- [x] Switch: `qca,ipq4019-qca8337n`, PSGMII ethphy, QCA8072 PHY package
       (`qcom,qca8072-package`, `qcom,package-mode = "psgmii"`), port mapping;
       ether1 label; SFP node (`sff,sfp`) + I²C; ether1/SFP are independent
       ports (no combo handling).
-- [ ] Wi-Fi `wifi0`/`wifi1` enabled with
+- [x] Wi-Fi `wifi0`/`wifi1` enabled with
       `qcom,calibration-variant = "MikroTik-NetMetal-ac2"` (the in-tree
       pattern); the per-device BDF still comes from the hotplug.
-- [ ] 8 LEDs (power, SFP, ETH, 5 signal), reset button, default states.
-- [ ] UART pinctrl for the console.
-- [ ] `label-mac-device` and aliases.
+- [x] 8 LEDs (power, SFP, ETH, 5 signal), reset button, default states.
+- [x] UART pinctrl for the console.
+- [x] `label-mac-device` and aliases.
 
-Acceptance: `make dtbs` clean; no dtc warnings; nodes match `dtb_config`;
-initramfs boots with all peripherals probed.
+Acceptance: `make dtbs` clean (only the upstream-existing `/memory` unit-name
+warning); nodes match `dtb_config`; initramfs boots with all peripherals
+probed (RAM bring-up 2026-12-22).
 
 ### Phase 3 — Image integration
 
-- [ ] Add `Device/mikrotik_netmetal-ac2` to
+- [x] Add `Device/mikrotik_netmetal-ac2` to
       `target/linux/ipq40xx/image/mikrotik.mk` using `Device/mikrotik_nor`
-      and `SOC := qcom-ipq4019`. Sketch:
+      and `SOC := qcom-ipq4019`. Actual package list also includes
+      `kmod-i2c-gpio` and `kmod-sfp` (sketch below predates that):
 
       define Device/mikrotik_netmetal-ac2
           $(call Device/mikrotik_nor)
@@ -262,40 +265,53 @@ initramfs boots with all peripherals probed.
       endef
       TARGET_DEVICES += mikrotik_netmetal-ac2
 
-- [ ] Add `mikrotik,netmetal-ac2` to all four mikrotik case blocks in
+- [x] Add `mikrotik,netmetal-ac2` to all four mikrotik case blocks in
       `target/linux/ipq40xx/base-files/etc/hotplug.d/firmware/11-ath10k-caldata`
       (pre-cal a000000/a800000 at 0x0/0x8000, board a000000/a800000 at
       0x2f20/0xaf20).
-- [ ] Add board defaults in `target/linux/ipq40xx/base-files/etc/board.d/`
-      (`01_leds`, `02_network`; decide LAN/WAN mapping for ether1/SFP —
-      typical installs run LTE WAN with ether1/SFP as LAN; ether1 carries
-      PoE-in).
-- [ ] Build target `ipq40xx/mikrotik`, device `mikrotik_netmetal-ac2`.
-- [ ] Confirm both `...-initramfs-kernel.bin` and
+- [x] Add board defaults in `target/linux/ipq40xx/base-files/etc/board.d/`
+      (`01_leds`, `02_network`; both ether1 and SFP as LAN, matching the
+      RouterOS default bridge; ether1 carries PoE-in).
+- [x] Build target `ipq40xx/mikrotik`, device `mikrotik_netmetal-ac2`.
+- [x] Confirm both `...-initramfs-kernel.bin` and
       `...-squashfs-sysupgrade-v7.bin`; check size against the 15 MiB
       firmware partition.
-- [ ] `make checkpatch` / style checks.
+- [x] `make checkpatch` / style checks.
 
 Acceptance: images build reproducibly; the `-v7` image fits with headroom;
 metadata is correct.
 
 ### Phase 4 — RAM bring-up
 
-- [ ] Netboot the new initramfs.
-- [ ] Check `/proc/mtd`, dmesg for oops/warnings, PHY probe, SFP insert/remove,
-      USB enumeration (`lsusb`), Wi-Fi radios, BDF files and MAC addresses.
-- [ ] Test ether1 and the SFP copper module; run `iperf3`.
+- [x] Netboot the new initramfs.
+- [x] Check `/proc/mtd`, dmesg for oops/warnings, PHY probe, SFP insert/remove,
+      USB enumeration (sysfs; `lsusb` not in image), Wi-Fi radios, BDF files
+      and MAC addresses.
+- [ ] Test ether1 and the SFP copper module; run `iperf3`. Ether1 1 Gbps
+      link/ping verified; copper SFP is rejected by in-tree `qca807x`
+      (`Incompatible SFP module inserted`: SGMII vs 1000BASEX/100BASEX), no
+      `iperf3` in initramfs; fiber-module test required for SFP data path.
 - [ ] Fiber-mode validation with the 1000BASE-X module + optical loopback:
       link up (disable 1000BASE-X autoneg if the loopback link stalls),
       DDMI via `ethtool -m`, LOS toggles when the loopback is pulled,
       ingress/egress counters move (frames loop back on the same port).
-- [ ] Test the LTE modem (AT, MBIM/QMI).
-- [ ] Iterate the DTS until all blocks probe cleanly.
-- [ ] Collect PR evidence as you go: RAM-boot dmesg, `/proc/mtd`, BDF files,
-      MAC addresses, `lsusb`, iperf3 numbers.
+- [x] Test LTE modem enumeration/control: Quectel EP06-E (`2c7c:0306`) on
+      usb1, `option` ttyUSB0–3 (AT on ttyUSB2), `cdc_mbim` `/dev/cdc-wdm0`
+      + `wwan0`; `ATI`/`AT+CGMM` and `umbim caps` pass. Data session remains
+      Phase 6.
+- [x] Iterate the DTS until all blocks probe cleanly (added partition
+      address/size cells and GPIO49 LTE-reset output-low hog; rebuilt images;
+      dmesg warning-free apart from expected copper-SFP rejection).
+- [x] Collect PR evidence as you go: RAM-boot dmesg, `/proc/mtd`, BDF files,
+      MAC addresses, USB sysfs, AT/MBIM query results (device-unique values
+      remain in gitignored `tmp/kit/`).
 
 Acceptance: all blocks present; no panics; Ethernet, Wi-Fi and modem work in
-RAM.
+RAM. 2026-12-22 RAM bring-up: probing/control baseline passes; Ethernet link
+and ping pass, both Wi-Fi radios load per-board BDFs (AP/association testing
+still pending), modem enumerates and answers AT/MBIM control; no new kernel
+patches. Copper SFP module is an in-tree driver limitation and fiber loopback
+remains pending.
 
 ### Phase 5 — Flash and validate
 
@@ -507,15 +523,15 @@ eSIM:
 
 ## 12. Open questions
 
-- Exact SPI NOR CS and pinmux (from `dtb_config`).
-- QCA8072 PHY addresses and switch-port mapping.
-- SFP I²C bus/pins and LOS/mod-def0/tx-disable GPIOs.
-- USB-A and miniPCIe power GPIOs.
-- UART header location and pinout.
-- Do the stock hAP ac²/ac³ initramfs images probe this board's flash?
-- RouterBOOT v7 TFTP filename (`vmlinux`) and any size limit.
-- EP06 `03A08` eSIM behaviour with a physical eUICC; is `04A22+` mandatory?
-- SFP fiber-module compatibility (1000BASE-X/100BASE-FX).
+- UART header location/pinout and physical console verification (GPIO16/17
+  assumed from upstream hAP ac³; UART controller initialises).
+- Physical LED-to-label mapping and reset button/failsafe behaviour.
+- USB-A controller assignment (expected `usb2@6000000`) and device test.
+- SFP 1000BASE-X fiber-module validation and whether copper 1000BASE-T SFP
+  modules can be supported upstream without a kernel patch.
+- LTE data session, APN/PIN handling and throughput; EP06 `03A08` eSIM
+  behaviour with a physical eUICC; is `04A22+` mandatory?
+- Flash install, 10 cold boots, sysupgrade/failsafe, Netinstall recovery.
 
 ## 13. References
 
@@ -557,3 +573,4 @@ eSIM:
 | 2026-12-21 | Offline hardware spec (`docs/hardware-spec.md`) and clean-room snapshot board-support patch produced; DTS compiles, checkpatch clean, not yet built or hardware-validated. |
 | 2026-12-22 | Full OpenWrt snapshot build for `mikrotik_netmetal-ac2` succeeded (Linux 6.18.68); initramfs 8,015,148 bytes and sysupgrade/sysupgrade-v7 8,454,715 bytes fit the 15 MiB firmware partition; hardware boot still pending. |
 | 2026-12-22 | Added flashing/recovery verification matrix; SPI clip explicitly last-resort only, not routine verification/rehearsal. |
+| 2026-12-22 | RAM bring-up passed probing/control baseline on netbooted 6.18.68 initramfs: flash/MTD reads, GPIO hogs, Ethernet/PSGMII, Wi-Fi radios+BDFs, LTE modem enumeration/AT/MBIM, LEDs/keys, UART init. Fixed DTS `partition@80000` `#address-cells`/`#size-cells` warning and added GPIO49 output-low `lte-reset` hog (RouterBoot left GPIO49 high holding EP06 in reset). Rebuilt images; no kernel patches added. Copper SFP module rejected by in-tree `qca807x` (SGMII vs 1000BASEX/100BASEX); fiber 1000BASE-X module validation still required. Router returned to RouterOS; no flash writes yet. |

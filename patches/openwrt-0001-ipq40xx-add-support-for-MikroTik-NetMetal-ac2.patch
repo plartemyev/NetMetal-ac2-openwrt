@@ -83,10 +83,10 @@ index 29f77ab9..8b50e68b 100644
  	mikrotik,wap-ac-lte|\
 diff --git a/target/linux/ipq40xx/dts/qcom-ipq4019-netmetal-ac2.dts b/target/linux/ipq40xx/dts/qcom-ipq4019-netmetal-ac2.dts
 new file mode 100644
-index 00000000..a7969849
+index 00000000..8b08a324
 --- /dev/null
 +++ b/target/linux/ipq40xx/dts/qcom-ipq4019-netmetal-ac2.dts
-@@ -0,0 +1,357 @@
+@@ -0,0 +1,366 @@
 +// SPDX-License-Identifier: GPL-2.0-or-later OR MIT
 +
 +#include "qcom-ipq4019.dtsi"
@@ -273,6 +273,13 @@ index 00000000..a7969849
 +		output-high;
 +		line-name = "spi-ts chip select";
 +	};
++
++	lte-reset {
++		gpio-hog;
++		gpios = <49 GPIO_ACTIVE_HIGH>;
++		output-low;
++		line-name = "LTE reset";
++	};
 +};
 +
 +&blsp_dma {
@@ -304,6 +311,8 @@ index 00000000..a7969849
 +
 +			partition@80000 {
 +				compatible = "mikrotik,routerboot-partitions";
++				#address-cells = <1>;
++				#size-cells = <1>;
 +				label = "RouterBoot";
 +				reg = <0x80000 0x80000>;
 +

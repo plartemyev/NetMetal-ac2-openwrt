@@ -37,15 +37,29 @@ The port keeps reverse engineering and implementation separated:
      (`green:link-act`) and removed redundant RouterBoot address/size cells.
    - Validated 2026-12-22: full OpenWrt snapshot build (`ipq40xx/mikrotik`,
      device `mikrotik_netmetal-ac2`, commit `56161168d`, Linux 6.18.68)
-     succeeded. Produced initramfs (8,015,148 bytes), sysupgrade
-     (8,454,715 bytes) and sysupgrade-v7 (8,454,715 bytes) images, all within
-     the 15 MiB (`0xf00000`) firmware partition. Built DTB contains the new
-     hardware nodes; manifest includes the requested SFP/I2C/LTE packages;
+     succeeded. Initial images: initramfs 8,015,148 bytes, sysupgrade
+     8,454,715 bytes, sysupgrade-v7 8,454,715 bytes; built DTB contains the
+     new hardware nodes, manifest includes the requested SFP/I2C/LTE packages,
      rootfs contains the board.d, caldata hotplug and upgrade changes.
      `dt-validate` still reports pre-existing OpenWrt/upstream-style schema
      warnings (legacy LED/hog node names and patched IPQ4019 nodes), not
      failures in the added SFP/I2C/PHY definitions.
-   - Hardware-only checks remain for the next maintenance window.
+   - Hardware validation in RAM (2026-12-22): fixed two integration findings
+     in the snapshot DTS/patch — added `#address-cells`/`#size-cells` to
+     `partition@80000` (removes RouterBoot parser warning) and added the
+     output-low GPIO49 `lte-reset` hog (RouterBoot leaves GPIO49 high, which
+     holds the EP06-E in reset; with the hog the modem enumerates). Rebuilt
+     policy-compliant images: initramfs 8,015,436 bytes (sha256
+     `4f74cf8afa2fb3e0ad64dfdc2d83719be1846da94d401ab720180781324f4d20`),
+     sysupgrade-v7 8,454,715 bytes (sha256
+     `984d10b9e9358fce7fd47735e3103a57425bc5a3fe38fbea6113ce9ac642d759`).
+     Netbooted RAM validation passed for flash/MTD reads, GPIO hogs,
+     Ethernet/PSGMII, both Wi-Fi radios with per-device BDFs, EP06-E
+     enumeration with `option`/`cdc_mbim` (`ATI` and `umbim caps`), LEDs/keys
+     nodes, and UART init; no new kernel patches were added. The in-tree
+     `qca807x` driver rejects the copper SFP module (`SGMII` selected, driver
+     accepts only `1000BASEX`/`100BASEX`), so fiber loopback validation
+     remains pending.
 
 ## Current clean-room deliverables
 
@@ -53,12 +67,14 @@ The port keeps reverse engineering and implementation separated:
   output).
 - `docs/clean-room.md` — this process record.
 - `patches/openwrt-0001-ipq40xx-add-support-for-MikroTik-NetMetal-ac2.patch`
-  — clean-room OpenWrt implementation (Phase 2/3 code, not yet hardware
-  validated).
+  — clean-room OpenWrt implementation (Phase 2/3 code; RAM-validated on
+  2026-12-22, flash boot pending).
 
 ## Hardware verification still required
 
-The spec marks the UART pinmux, USB-A controller assignment, LED GPIO
-function validation, SFP fiber mode and LTE modem behaviour as requiring the
-next maintenance window. Nothing in this offline pass rebooted or wrote to
-the router.
+RAM bring-up validated the probing/control baseline (including LTE modem
+enumeration and MBIM caps), but physical UART console pinout, LED-to-label
+mapping, reset button/failsafe behaviour, USB-A device enumeration, SFP
+fiber 1000BASE-X loopback, LTE data/eSIM, sysupgrade and flash boot/cold-boot
+testing remain for the next maintenance steps. No flash write has been done
+yet.

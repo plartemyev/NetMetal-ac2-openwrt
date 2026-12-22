@@ -15,8 +15,13 @@ a merged PR to `openwrt/openwrt` and a Table of Hardware page.
   sanitized spec in `docs/hardware-spec.md`; board-support patch against
   OpenWrt snapshot in `patches/openwrt-0001-ipq40xx-add-support-for-MikroTik-NetMetal-ac2.patch`.
 - **Snapshot build: complete** (2026-12-22, Linux 6.18.68) — initramfs and
-  sysupgrade images built and fit the 15 MiB firmware partition; hardware
-  boot validation pending.
+  sysupgrade images built and fit the 15 MiB firmware partition.
+- **RAM bring-up: complete** (2026-12-22, netbooted initramfs) — flash/MTD
+  reads, GPIO, Ethernet, both Wi-Fi radios with per-board BDFs, LTE modem
+  enumeration/AT/MBIM control, LEDs/keys and UART init verified. In-tree
+  qca807x rejects the copper SFP module (SGMII; fiber 1000BASE-X validation
+  still needed); physical LED/button/UART/USB-A checks and flash install
+  pending.
 - **Verdict: feasible, but not supported by OpenWrt upstream today.**
 
 OpenWrt has no NetMetal ac² board DTS or device entry. The work is a board
