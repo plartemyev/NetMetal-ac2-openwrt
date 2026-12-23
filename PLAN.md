@@ -283,6 +283,15 @@ metadata is correct.
 
 ### Phase 4 — RAM bring-up
 
+> **Production-LAN netboot caution (2026-12-23):** when booting the OpenWrt
+> initramfs on the production LAN, use a dedicated test configuration with the
+> default OpenWrt LAN DHCP server disabled. The default initramfs brings up
+> `br-lan` as `192.168.1.1/24` with `dnsmasq` DHCP enabled; because the
+> NetMetal's `br-lan` shares L2 with the production LAN, it can answer DHCP
+> broadcasts there with bogus `192.168.1.x` offers alongside the production or
+> backup router. Build/serve a dedicated netboot config (e.g. `dhcp.lan.ignore=1`)
+> or isolate the port before booting on the production LAN.
+
 - [x] Netboot the new initramfs.
 - [x] Check `/proc/mtd`, dmesg for oops/warnings, PHY probe, SFP insert/remove,
       USB enumeration (sysfs; `lsusb` not in image), Wi-Fi radios, BDF files
