@@ -141,13 +141,17 @@ combo PHY node (`sfp = <&sfp>` on `ethphy4`), which is what `qca807x` expects
 for its `qca807x_sfp_ops` insertion/removal handling.
 
 SFP module present in the unit at capture time was a copper RJ45 module
-(OptTech OTSFP-TX). On RAM bring-up its EEPROM and `sff,sfp` state machine
-were readable (I²C, module present, LOS), but `sfp_select_interface()`
-selects `PHY_INTERFACE_MODE_SGMII` from its 1000BASE-T capability and the
-in-tree `qca807x_sfp_insert()` accepts only `1000BASEX`/`100BASEX`, so it is
-rejected with `Incompatible SFP module inserted`. There is no DT-only
-override; a 1000BASE-X fiber module + optical loopback is still required to
-validate the SFP data path.
+(OptTech OTSFP-TX). RouterOS 7.25.2 drives it at 1 Gbps full duplex and
+passes traffic through it (`docs/sfp-routeros-diagnostics.md`), so the cage
+wiring and PHY data path are functional. On OpenWrt RAM bring-up its EEPROM
+and `sff,sfp` state machine were readable (I²C, module present, LOS), but
+`sfp_select_interface()` selects `PHY_INTERFACE_MODE_SGMII` from its
+1000BASE-T capability and in-tree `qca807x_sfp_insert()` accepts only
+`1000BASEX`/`100BASEX`, so it is rejected with
+`Incompatible SFP module inserted`. There is no DT-only override; adding
+SGMII/1000BASE-T support in `qca807x` is needed for the copper module on
+OpenWrt, and a 1000BASE-X fiber module + optical loopback is still required
+to validate the fiber path.
 
 ## 4. PCIe/USB and LTE
 
@@ -286,8 +290,9 @@ the next maintenance window. `hard_config` confirms UART hardware exists
   `tx-disable-gpios` GPIO27 active-high, `mod-def0-gpios` GPIO24 active-low,
   `los-gpios` GPIO25 active-high, no tx-fault; attach `sfp = <&sfp>` to
   `ethphy4`. Include `kmod-i2c-gpio` and `kmod-sfp` in image packages.
-  Current in-tree `qca807x` rejects copper 1000BASE-T SFP modules (SGMII);
-  validate with a 1000BASE-X fiber module.
+  RouterOS works with the copper 1000BASE-T SFP module; in-tree `qca807x`
+  rejects it (SGMII), so OpenWrt needs qca807x SGMII/1000BASE-T support and
+  separate 1000BASE-X fiber validation.
 - LEDs/button: `gpio-leds` for GPIO0 (blue `power`/PWR), GPIO1 (green
   `user`/SFP), GPIO3 (green `link-act`/ETH), GPIO4/28/29/30/31 (green
   signal1..5 / RouterOS `led1`..`led5`); `gpio-keys` reset on GPIO5

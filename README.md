@@ -18,9 +18,11 @@ a merged PR to `openwrt/openwrt` and a Table of Hardware page.
   sysupgrade images built and fit the 15 MiB firmware partition.
 - **RAM bring-up: complete** (2026-12-22, netbooted initramfs) — flash/MTD
   reads, GPIO, Ethernet, both Wi-Fi radios with per-board BDFs, LTE modem
-  enumeration/AT/MBIM control, LEDs/keys and UART init verified. In-tree
-  qca807x rejects the copper SFP module (SGMII; fiber 1000BASE-X validation
-  still needed); physical LED/button/UART/USB-A checks and flash install
+  enumeration/AT/MBIM control, LEDs/keys and UART init verified. RouterOS
+  baseline confirms the copper SFP module links at 1 Gbps full duplex and
+  passes traffic (`docs/sfp-routeros-diagnostics.md`); in-tree qca807x still
+  rejects it (SGMII vs 1000BASEX/100BASEX), and fiber 1000BASE-X validation
+  remains pending. Physical LED/button/UART/USB-A checks and flash install
   pending.
 - **Verdict: feasible, but not supported by OpenWrt upstream today.**
 
@@ -69,6 +71,7 @@ SIM data are deliberately omitted.
 | `PLAN.md` | Phased porting plan, checklists, runbooks, risks |
 | `COPYING`, `LICENSES/GPL-2.0` | GPL-2.0-only, same license as OpenWrt |
 | `docs/hardware-spec.md` | Sanitized offline reverse-engineering hardware spec |
+| `docs/sfp-routeros-diagnostics.md` | RouterOS copper-SFP diagnostics and throughput baseline |
 | `docs/clean-room.md` | Clean-room separation record and deliverables |
 | `patches/openwrt-0001-ipq40xx-add-support-for-MikroTik-NetMetal-ac2.patch` | Clean-room OpenWrt snapshot board-support patch |
 

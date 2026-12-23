@@ -297,9 +297,14 @@ metadata is correct.
       USB enumeration (sysfs; `lsusb` not in image), Wi-Fi radios, BDF files
       and MAC addresses.
 - [ ] Test ether1 and the SFP copper module; run `iperf3`. Ether1 1 Gbps
-      link/ping verified; copper SFP is rejected by in-tree `qca807x`
-      (`Incompatible SFP module inserted`: SGMII vs 1000BASEX/100BASEX), no
-      `iperf3` in initramfs; fiber-module test required for SFP data path.
+      link/ping verified. RouterOS baseline (2026-12-23): the copper SFP
+      module links at 1 Gbps full duplex and passes traffic (~866–889 Mbit/s
+      one direction, ~617–620 Mbit/s the other; see
+      `docs/sfp-routeros-diagnostics.md`). OpenWrt in-tree `qca807x` still
+      rejects it (`Incompatible SFP module inserted`: SGMII vs
+      1000BASEX/100BASEX); add SGMII/1000BASE-T SFP support and re-run
+      `iperf3` (no `iperf3` in initramfs); fiber-module test required for the
+      1000BASE-X path.
 - [ ] Fiber-mode validation with the 1000BASE-X module + optical loopback:
       link up (disable 1000BASE-X autoneg if the loopback link stalls),
       DDMI via `ethtool -m`, LOS toggles when the loopback is pulled,
@@ -319,8 +324,9 @@ Acceptance: all blocks present; no panics; Ethernet, Wi-Fi and modem work in
 RAM. 2026-12-22 RAM bring-up: probing/control baseline passes; Ethernet link
 and ping pass, both Wi-Fi radios load per-board BDFs (AP/association testing
 still pending), modem enumerates and answers AT/MBIM control; no new kernel
-patches. Copper SFP module is an in-tree driver limitation and fiber loopback
-remains pending.
+patches. RouterOS baseline confirms the copper SFP module works at 1 Gbps
+(`docs/sfp-routeros-diagnostics.md`); OpenWrt still needs the `qca807x`
+SGMII/1000BASE-T fix and fiber loopback remains pending.
 
 ### Phase 5 — Flash and validate
 
@@ -536,8 +542,9 @@ eSIM:
   assumed from upstream hAP ac³; UART controller initialises).
 - Physical LED-to-label mapping and reset button/failsafe behaviour.
 - USB-A controller assignment (expected `usb2@6000000`) and device test.
-- SFP 1000BASE-X fiber-module validation and whether copper 1000BASE-T SFP
-  modules can be supported upstream without a kernel patch.
+- SFP 1000BASE-X fiber-module validation and OpenWrt `qca807x` support for
+  copper 1000BASE-T (SGMII) SFP modules; RouterOS baseline works
+  (`docs/sfp-routeros-diagnostics.md`), upstream patch still needed.
 - LTE data session, APN/PIN handling and throughput; EP06 `03A08` eSIM
   behaviour with a physical eUICC; is `04A22+` mandatory?
 - Flash install, 10 cold boots, sysupgrade/failsafe, Netinstall recovery.
@@ -583,3 +590,4 @@ eSIM:
 | 2026-12-22 | Full OpenWrt snapshot build for `mikrotik_netmetal-ac2` succeeded (Linux 6.18.68); initramfs 8,015,148 bytes and sysupgrade/sysupgrade-v7 8,454,715 bytes fit the 15 MiB firmware partition; hardware boot still pending. |
 | 2026-12-22 | Added flashing/recovery verification matrix; SPI clip explicitly last-resort only, not routine verification/rehearsal. |
 | 2026-12-22 | RAM bring-up passed probing/control baseline on netbooted 6.18.68 initramfs: flash/MTD reads, GPIO hogs, Ethernet/PSGMII, Wi-Fi radios+BDFs, LTE modem enumeration/AT/MBIM, LEDs/keys, UART init. Fixed DTS `partition@80000` `#address-cells`/`#size-cells` warning and added GPIO49 output-low `lte-reset` hog (RouterBoot left GPIO49 high holding EP06 in reset). Rebuilt images; no kernel patches added. Copper SFP module rejected by in-tree `qca807x` (SGMII vs 1000BASEX/100BASEX); fiber 1000BASE-X module validation still required. Router returned to RouterOS; no flash writes yet. |
+| 2026-12-23 | Captured RouterOS copper-SFP diagnostics in `docs/sfp-routeros-diagnostics.md`: OptTech OTSFP-TX links at 1 Gbps full duplex, EEPROM/control signals/counters clean, ~889/620 Mbit/s through the SFP cage. Confirms hardware/cage work; OpenWrt `qca807x` SGMII/1000BASE-T rejection is the remaining driver issue. |
