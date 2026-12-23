@@ -24,6 +24,10 @@ a merged PR to `openwrt/openwrt` and a Table of Hardware page.
   rejects it (SGMII vs 1000BASEX/100BASEX), and fiber 1000BASE-X validation
   remains pending. Physical LED/button/UART/USB-A checks and flash install
   pending.
+- **SFP copper bring-up research: offline complete** (2026-12-23) — QCA8072
+  PSGMII combo mode has no SGMII; candidate fix is an `at803x`-style
+  1000BASE-X fallback path in `qca807x`, and a test-only RAM initramfs is
+  built (hardware test pending; see `docs/sfp-openwrt-research.md`).
 - **Verdict: feasible, but not supported by OpenWrt upstream today.**
 
 OpenWrt has no NetMetal ac² board DTS or device entry. The work is a board
@@ -72,6 +76,7 @@ SIM data are deliberately omitted.
 | `COPYING`, `LICENSES/GPL-2.0` | GPL-2.0-only, same license as OpenWrt |
 | `docs/hardware-spec.md` | Sanitized offline reverse-engineering hardware spec |
 | `docs/sfp-routeros-diagnostics.md` | RouterOS copper-SFP diagnostics and throughput baseline |
+| `docs/sfp-openwrt-research.md` | OpenWrt SFP copper bring-up research, options and test plan |
 | `docs/clean-room.md` | Clean-room separation record and deliverables |
 | `patches/openwrt-0001-ipq40xx-add-support-for-MikroTik-NetMetal-ac2.patch` | Clean-room OpenWrt snapshot board-support patch |
 

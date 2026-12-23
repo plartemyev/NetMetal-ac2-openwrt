@@ -302,9 +302,12 @@ metadata is correct.
       one direction, ~617–620 Mbit/s the other; see
       `docs/sfp-routeros-diagnostics.md`). OpenWrt in-tree `qca807x` still
       rejects it (`Incompatible SFP module inserted`: SGMII vs
-      1000BASEX/100BASEX); add SGMII/1000BASE-T SFP support and re-run
-      `iperf3` (no `iperf3` in initramfs); fiber-module test required for the
-      1000BASE-X path.
+      1000BASEX/100BASEX). Offline research (`docs/sfp-openwrt-research.md`):
+      QCA8072 PSGMII combo mode has no SGMII (only option 3 QSGMII+SGMII,
+      unusable with IPQ4019's PSGMII switch); test an `at803x`-style
+      1000BASE-X fallback patch in `qca807x` (test image prepared, RAM test
+      pending) and re-run `iperf3` (no `iperf3` in initramfs); fiber-module
+      test required for the 1000BASE-X path.
 - [ ] Fiber-mode validation with the 1000BASE-X module + optical loopback:
       link up (disable 1000BASE-X autoneg if the loopback link stalls),
       DDMI via `ethtool -m`, LOS toggles when the loopback is pulled,
@@ -543,8 +546,9 @@ eSIM:
 - Physical LED-to-label mapping and reset button/failsafe behaviour.
 - USB-A controller assignment (expected `usb2@6000000`) and device test.
 - SFP 1000BASE-X fiber-module validation and OpenWrt `qca807x` support for
-  copper 1000BASE-T (SGMII) SFP modules; RouterOS baseline works
-  (`docs/sfp-routeros-diagnostics.md`), upstream patch still needed.
+  copper 1000BASE-T (SGMII-labelled) SFP modules; RouterOS baseline works
+  (`docs/sfp-routeros-diagnostics.md`), options and test plan in
+  `docs/sfp-openwrt-research.md`, hardware test pending.
 - LTE data session, APN/PIN handling and throughput; EP06 `03A08` eSIM
   behaviour with a physical eUICC; is `04A22+` mandatory?
 - Flash install, 10 cold boots, sysupgrade/failsafe, Netinstall recovery.
@@ -591,3 +595,4 @@ eSIM:
 | 2026-12-22 | Added flashing/recovery verification matrix; SPI clip explicitly last-resort only, not routine verification/rehearsal. |
 | 2026-12-22 | RAM bring-up passed probing/control baseline on netbooted 6.18.68 initramfs: flash/MTD reads, GPIO hogs, Ethernet/PSGMII, Wi-Fi radios+BDFs, LTE modem enumeration/AT/MBIM, LEDs/keys, UART init. Fixed DTS `partition@80000` `#address-cells`/`#size-cells` warning and added GPIO49 output-low `lte-reset` hog (RouterBoot left GPIO49 high holding EP06 in reset). Rebuilt images; no kernel patches added. Copper SFP module rejected by in-tree `qca807x` (SGMII vs 1000BASEX/100BASEX); fiber 1000BASE-X module validation still required. Router returned to RouterOS; no flash writes yet. |
 | 2026-12-23 | Captured RouterOS copper-SFP diagnostics in `docs/sfp-routeros-diagnostics.md`: OptTech OTSFP-TX links at 1 Gbps full duplex, EEPROM/control signals/counters clean, ~889/620 Mbit/s through the SFP cage. Confirms hardware/cage work; OpenWrt `qca807x` SGMII/1000BASE-T rejection is the remaining driver issue. |
+| 2026-12-23 | Offline SFP research (`docs/sfp-openwrt-research.md`): QCA8072 PSGMII combo mode only supports 1000BASE-X/100BASE-FX (SGMII only in unusable QSGMII+SGMII option 3); module must fall back to 1000BASE-X at 1 Gbps. Built test-only RAM initramfs (not hardware-tested) with candidate `qca807x` fallback patch and `ethtool`; hardware RAM test pending. |

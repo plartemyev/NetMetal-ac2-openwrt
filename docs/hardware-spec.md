@@ -148,9 +148,10 @@ and `sff,sfp` state machine were readable (I²C, module present, LOS), but
 `sfp_select_interface()` selects `PHY_INTERFACE_MODE_SGMII` from its
 1000BASE-T capability and in-tree `qca807x_sfp_insert()` accepts only
 `1000BASEX`/`100BASEX`, so it is rejected with
-`Incompatible SFP module inserted`. There is no DT-only override; adding
-SGMII/1000BASE-T support in `qca807x` is needed for the copper module on
-OpenWrt, and a 1000BASE-X fiber module + optical loopback is still required
+`Incompatible SFP module inserted`. There is no DT-only override; a
+1000BASE-X fallback patch for SGMII-selected copper modules in `qca807x` is
+the candidate bring-up path (see `docs/sfp-openwrt-research.md`, hardware test
+pending), and a 1000BASE-X fiber module + optical loopback is still required
 to validate the fiber path.
 
 ## 4. PCIe/USB and LTE
