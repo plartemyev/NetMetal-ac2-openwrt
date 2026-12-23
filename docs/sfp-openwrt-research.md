@@ -177,6 +177,21 @@ netdev fix, not part of board DTS support.
   - QCA package mode 4 (QSGMII+SGMII) tested earlier broke `ether1` PSGMII;
     recovered by dead-man reboot.
 
+## Clean-room firmware RE and candidate implementation (2026-12-24)
+
+An isolated offline RE session analyzed the RouterOS 7.25.2 `ath8327.ko` /
+`phy_helper.ko` / `switch.ko` / `dakota_eth.ko` and board DTB paths. Its
+sanitized behavioral specification is `docs/sfp-routeros-behavior-spec.md`.
+Key results: RouterOS does not initialize or access the module 88E1111 over
+MDIO-over-I2C; it reads the SFP EEPROM only to classify copper/100FX modules,
+full-writes QCA8072 PHY4 `reg 0x1f` to `0x0503` (clearing the `0x0030` strap
+bits left set in the earlier OpenWrt fallback), never sets MMD7 `0x807e`, and
+has a larger conditional QCOM package/PSGMII calibration path whose live
+branch remains open. A fresh clean-room session then produced
+`patches/openwrt-0002-ipq40xx-add-QCA8072-copper-SFP-support.patch` and
+`docs/sfp-cleanroom-implementation.md`; the patch passes checkpatch and ARM
+compile checks, but RAM hardware validation is still pending.
+
 ## Further diagnostics / next steps
 
 1. **Resolve the 100 Mbit/s discrepancy:** determine how RouterOS makes the

@@ -157,7 +157,11 @@ generic SGMII-selected-copper-module fallback in `qca807x` accepted the module
 There is no DT-only override; the 100 Mbit/s RouterOS behaviour, module PHY
 mode/init and QCA8072 SerDes setup remain open (see
 `docs/sfp-openwrt-research.md`), and a 1000BASE-X fiber module + optical
-loopback is still required to validate the fiber path.
+loopback is still required to validate the fiber path. Offline RouterOS
+firmware RE and a clean-room candidate patch are now recorded in
+`docs/sfp-routeros-behavior-spec.md` and
+`docs/sfp-cleanroom-implementation.md`; hardware validation of the candidate
+is pending.
 
 ## 4. PCIe/USB and LTE
 

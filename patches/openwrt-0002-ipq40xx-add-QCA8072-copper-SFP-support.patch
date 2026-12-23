@@ -1,0 +1,399 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Pavel Artemev <a@pavel.bz>
+Date: Thu, 24 Dec 2026 02:45:00 +0300
+Subject: [PATCH] ipq40xx: add QCA8072 copper SFP support
+
+Add a kernel patch for qca807x to accept SGMII-selected 1000BASE-T SFP
+modules and program the QCA8072 combo port host mode as RouterOS does.
+
+Signed-off-by: Pavel Artemev <a@pavel.bz>
+---
+ target/linux/ipq40xx/patches-6.18/713-net-phy-qca807x-support-copper-SFP-modules.patch | 379 ++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+ 1 file changed, 379 insertions(+)
+ create mode 100644 target/linux/ipq40xx/patches-6.18/713-net-phy-qca807x-support-copper-SFP-modules.patch
+
+diff --git a/target/linux/ipq40xx/patches-6.18/713-net-phy-qca807x-support-copper-SFP-modules.patch b/target/linux/ipq40xx/patches-6.18/713-net-phy-qca807x-support-copper-SFP-modules.patch
+new file mode 100644
+index 0000000000..b630c721e0
+--- /dev/null
++++ b/target/linux/ipq40xx/patches-6.18/713-net-phy-qca807x-support-copper-SFP-modules.patch
+@@ -0,0 +1,379 @@
++From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
++From: Pavel Artemev <a@pavel.bz>
++Date: Thu, 24 Dec 2026 02:30:00 +0300
++Subject: [PATCH] net: phy: qca807x: support 1000BASE-T SFP modules
++
++Accept SGMII-selected 1000BASE-T copper SFP modules on the QCA807x
++combo port and program the host mode and status path like RouterOS.
++
++Signed-off-by: Pavel Artemev <a@pavel.bz>
++---
++diff --git a/drivers/net/phy/qcom/qca807x.c b/drivers/net/phy/qcom/qca807x.c
++--- a/drivers/net/phy/qcom/qca807x.c
+++++ b/drivers/net/phy/qcom/qca807x.c
++@@ -27,6 +27,15 @@
++ #define QCA807X_CHIP_CONFIGURATION_MODE_PSGMII_FIBER		3
++ #define QCA807X_CHIP_CONFIGURATION_MODE_PSGMII_ALL_COPPER	0
++
+++/* RouterOS programs PHY4 reg 0x1f to 0x0503 for 1000BASE-T and 1000BASE-X
+++ * SFP modules (PSGMII combo/fiber mode in fiber page, bits 8 and 10 set).
+++ * For the EEPROM 100BASE-FX hint it clears bit 8 (0x0403).
+++ */
+++#define QCA807X_CHIP_CONFIGURATION_SFP_MODE			\
+++	(QCA807X_CHIP_CONFIGURATION_MODE_PSGMII_FIBER | BIT(8) | BIT(10))
+++#define QCA807X_CHIP_CONFIGURATION_SFP_100FX_MODE		\
+++	(QCA807X_CHIP_CONFIGURATION_MODE_PSGMII_FIBER | BIT(10))
+++
++ #define QCA807X_MEDIA_SELECT_STATUS				0x1a
++ #define QCA807X_MEDIA_DETECTED_COPPER				BIT(5)
++ #define QCA807X_MEDIA_DETECTED_1000_BASE_X			BIT(4)
++@@ -35,6 +44,9 @@
++ #define QCA807X_MMD7_FIBER_MODE_AUTO_DETECTION			0x807e
++ #define QCA807X_MMD7_FIBER_MODE_AUTO_DETECTION_EN		BIT(0)
++
+++#define QCA807X_MMD3_SMARTEEE_CTL3			0x805d
+++#define QCA807X_SMARTEEE_CTL3_DISABLE			0x1000
+++
++ #define QCA807X_MMD7_1000BASE_T_POWER_SAVE_PER_CABLE_LENGTH	0x801a
++ #define QCA807X_CONTROL_DAC_MASK				GENMASK(2, 0)
++ /* List of tweaks enabled by this bit:
++@@ -124,6 +136,10 @@
++ 	bool dac_full_amplitude;
++ 	bool dac_full_bias_current;
++ 	bool dac_disable_bias_current_tweak;
+++	bool sfp_sgmii;
+++	bool sfp_100base_fx;
+++	bool sfp_link_up;
+++	u16 sfp_cfg;
++ 	struct qcom_phy_hw_stats hw_stats;
++ };
++
++@@ -471,11 +487,45 @@
++ 	return 0;
++ }
++
+++static int qca807x_read_sgmii_status(struct phy_device *phydev)
+++{
+++	struct qca807x_priv *priv = phydev->priv;
+++	int bmsr;
+++
+++	/* RouterOS derives the link from the QCA8072 BMSR link bit, does not
+++	 * use the module copper-side speed, and reports 1000/full (or 100/full
+++	 * for 100BASE-FX EEPROM hints) whenever the host link is up.
+++	 */
+++	bmsr = phy_read(phydev, MII_BMSR);
+++	if (bmsr < 0)
+++		return bmsr;
+++	bmsr = phy_read(phydev, MII_BMSR);
+++	if (bmsr < 0)
+++		return bmsr;
+++
+++	phydev->link = !!(bmsr & BMSR_LSTATUS) && priv->sfp_link_up;
+++	if (phydev->link) {
+++		phydev->speed = priv->sfp_100base_fx ? SPEED_100 : SPEED_1000;
+++		phydev->duplex = DUPLEX_FULL;
+++		phydev->pause = 0;
+++		phydev->asym_pause = 0;
+++	} else {
+++		phydev->speed = SPEED_UNKNOWN;
+++		phydev->duplex = DUPLEX_UNKNOWN;
+++	}
+++
+++	return 0;
+++}
+++
++ static int qca807x_read_status(struct phy_device *phydev)
++ {
+++	struct qca807x_priv *priv = phydev->priv;
+++
++ 	if (linkmode_test_bit(ETHTOOL_LINK_MODE_FIBRE_BIT, phydev->supported)) {
++ 		switch (phydev->port) {
++ 		case PORT_FIBRE:
+++			if (priv->sfp_sgmii)
+++				return qca807x_read_sgmii_status(phydev);
++ 			return qca807x_read_fiber_status(phydev);
++ 		case PORT_TP:
++ 			return at803x_read_status(phydev);
++@@ -643,63 +693,145 @@
++ 	return ret;
++ }
++
+++static int qca807x_disable_eee(struct phy_device *phydev)
+++{
+++	int ret;
+++
+++	ret = phy_write_mmd(phydev, MDIO_MMD_PCS,
+++			    QCA807X_MMD3_SMARTEEE_CTL3,
+++			    QCA807X_SMARTEEE_CTL3_DISABLE);
+++	if (ret)
+++		return ret;
+++
+++	return phy_write_mmd(phydev, MDIO_MMD_AN, MDIO_AN_EEE_ADV, 0);
+++}
+++
+++static bool qca807x_sfp_is_1000base_t(const struct sfp_eeprom_id *id)
+++{
+++	return id->base.e1000_base_t &&
+++	       strncmp(id->base.vendor_pn, "SP7041-E", 8) != 0;
+++}
+++
+++static bool qca807x_sfp_has_100base_fx_hint(const struct sfp_eeprom_id *id)
+++{
+++	/* RouterOS checks EEPROM byte 6 bit 4 and nominal bitrate 1. */
+++	return id->base.e100_base_lx || id->base.br_nominal == 1;
+++}
+++
++ static int qca807x_sfp_insert(void *upstream, const struct sfp_eeprom_id *id)
++ {
++ 	struct phy_device *phydev = upstream;
+++	struct qca807x_priv *priv = phydev->priv;
++ 	const struct sfp_module_caps *caps;
+++	bool sgmii_1000t, fx;
++ 	phy_interface_t iface;
++-	int ret;
+++	u16 cfg;
+++	int bmcr, ret;
++
++ 	caps = sfp_get_module_caps(phydev->sfp_bus);
++ 	iface = sfp_select_interface(phydev->sfp_bus, caps->link_modes);
++-
++-	dev_info(&phydev->mdio.dev, "%s SFP module inserted\n", phy_modes(iface));
+++	sgmii_1000t = qca807x_sfp_is_1000base_t(id);
+++	fx = qca807x_sfp_has_100base_fx_hint(id);
++
++ 	switch (iface) {
+++	case PHY_INTERFACE_MODE_SGMII:
++ 	case PHY_INTERFACE_MODE_1000BASEX:
++ 	case PHY_INTERFACE_MODE_100BASEX:
++-		/* Set PHY mode to PSGMII combo (1/4 copper + combo ports) mode */
++-		ret = phy_modify(phydev,
++-				 QCA807X_CHIP_CONFIGURATION,
++-				 QCA807X_CHIP_CONFIGURATION_MODE_CFG_MASK,
++-				 QCA807X_CHIP_CONFIGURATION_MODE_PSGMII_FIBER);
++-		/* Enable fiber mode autodection (1000Base-X or 100Base-FX) */
++-		ret = phy_set_bits_mmd(phydev,
++-				       MDIO_MMD_AN,
++-				       QCA807X_MMD7_FIBER_MODE_AUTO_DETECTION,
++-				       QCA807X_MMD7_FIBER_MODE_AUTO_DETECTION_EN);
++-		/* Select fiber page */
++-		ret = phy_clear_bits(phydev,
++-				     QCA807X_CHIP_CONFIGURATION,
++-				     QCA807X_BT_BX_REG_SEL);
++-
++-		phydev->port = PORT_FIBRE;
++ 		break;
++ 	default:
++ 		dev_err(&phydev->mdio.dev, "Incompatible SFP module inserted\n");
++ 		return -EINVAL;
++ 	}
++
++-	return ret;
+++	dev_info(&phydev->mdio.dev,
+++		 "%s SFP module inserted (sgmii:%u, 100base-fx:%u)\n",
+++		 phy_modes(iface), sgmii_1000t, fx);
+++
+++	cfg = QCA807X_CHIP_CONFIGURATION_SFP_MODE;
+++	if (!sgmii_1000t && fx)
+++		cfg = QCA807X_CHIP_CONFIGURATION_SFP_100FX_MODE;
+++
+++	ret = phy_write(phydev, QCA807X_CHIP_CONFIGURATION, cfg);
+++	if (ret)
+++		return ret;
+++
+++	if (iface != PHY_INTERFACE_MODE_SGMII) {
+++		/* Keep the upstream fiber auto-detection for Base-X modules
+++		 * even though RouterOS never sets it; validation of the fiber
+++		 * path is still pending. Copper 1000BASE-T modules must not
+++		 * have this bit set.
+++		 */
+++		ret = phy_set_bits_mmd(phydev, MDIO_MMD_AN,
+++				       QCA807X_MMD7_FIBER_MODE_AUTO_DETECTION,
+++				       QCA807X_MMD7_FIBER_MODE_AUTO_DETECTION_EN);
+++		if (ret)
+++			return ret;
+++	}
+++
+++	priv->sfp_sgmii = (iface == PHY_INTERFACE_MODE_SGMII);
+++	priv->sfp_100base_fx = fx;
+++	priv->sfp_cfg = cfg;
+++	priv->sfp_link_up = false;
+++	phydev->port = PORT_FIBRE;
+++
+++	bmcr = phy_read(phydev, MII_BMCR);
+++	if (bmcr < 0)
+++		return bmcr;
+++	if (bmcr & BMCR_ANENABLE) {
+++		ret = phy_modify(phydev, MII_BMCR,
+++				 BMCR_ANENABLE | BMCR_ANRESTART,
+++				 BMCR_ANENABLE | BMCR_ANRESTART);
+++		if (ret)
+++			return ret;
+++	}
+++
+++	return 0;
++ }
++
++ static void qca807x_sfp_remove(void *upstream)
++ {
++ 	struct phy_device *phydev = upstream;
+++	struct qca807x_priv *priv = phydev->priv;
++
++ 	/* Select copper page */
++ 	phy_set_bits(phydev,
++ 		     QCA807X_CHIP_CONFIGURATION,
++ 		     QCA807X_BT_BX_REG_SEL);
++
+++	priv->sfp_sgmii = false;
+++	priv->sfp_100base_fx = false;
+++	priv->sfp_cfg = QCA807X_CHIP_CONFIGURATION_SFP_MODE;
+++	priv->sfp_link_up = false;
++ 	phydev->port = PORT_TP;
++ }
++
+++static void qca807x_sfp_link_up(void *upstream)
+++{
+++	struct phy_device *phydev = upstream;
+++	struct qca807x_priv *priv = phydev->priv;
+++
+++	priv->sfp_link_up = true;
+++	if (phy_is_started(phydev))
+++		phy_trigger_machine(phydev);
+++}
+++
+++static void qca807x_sfp_link_down(void *upstream)
+++{
+++	struct phy_device *phydev = upstream;
+++	struct qca807x_priv *priv = phydev->priv;
+++
+++	priv->sfp_link_up = false;
+++	if (phy_is_started(phydev))
+++		phy_trigger_machine(phydev);
+++}
+++
++ static const struct sfp_upstream_ops qca807x_sfp_ops = {
++ 	.attach = phy_sfp_attach,
++ 	.detach = phy_sfp_detach,
++ 	.module_insert = qca807x_sfp_insert,
++ 	.module_remove = qca807x_sfp_remove,
+++	.link_up = qca807x_sfp_link_up,
+++	.link_down = qca807x_sfp_link_down,
++ 	.connect_phy = phy_sfp_connect_phy,
++ 	.disconnect_phy = phy_sfp_disconnect_phy,
++ };
++@@ -728,6 +860,9 @@
++ 	if (!priv)
++ 		return -ENOMEM;
++
+++	phydev->priv = priv;
+++	priv->sfp_cfg = QCA807X_CHIP_CONFIGURATION_SFP_MODE;
+++
++ 	priv->dac_full_amplitude = of_property_read_bool(node, "qcom,dac-full-amplitude");
++ 	priv->dac_full_bias_current = of_property_read_bool(node, "qcom,dac-full-bias-current");
++ 	priv->dac_disable_bias_current_tweak = of_property_read_bool(node,
++@@ -751,7 +886,7 @@
++ 		linkmode_set_bit(ETHTOOL_LINK_MODE_FIBRE_BIT, phydev->advertising);
++ 	}
++
++-	phydev->priv = priv;
+++	phy_disable_eee(phydev);
++
++ 	return 0;
++ }
++@@ -781,9 +916,58 @@
++ 		control_dac |= QCA807X_CONTROL_DAC_DSP_BIAS_CURRENT;
++ 	if (!priv->dac_disable_bias_current_tweak)
++ 		control_dac |= QCA807X_CONTROL_DAC_BIAS_CURRENT_TWEAK;
++-	return phy_write_mmd(phydev, MDIO_MMD_AN,
++-			     QCA807X_MMD7_1000BASE_T_POWER_SAVE_PER_CABLE_LENGTH,
++-			     control_dac);
+++	ret = phy_write_mmd(phydev, MDIO_MMD_AN,
+++			    QCA807X_MMD7_1000BASE_T_POWER_SAVE_PER_CABLE_LENGTH,
+++			    control_dac);
+++	if (ret)
+++		return ret;
+++
+++	return qca807x_disable_eee(phydev);
+++}
+++
+++static int qca807x_config_aneg(struct phy_device *phydev)
+++{
+++	int ret;
+++
+++	ret = qca807x_disable_eee(phydev);
+++	if (ret)
+++		return ret;
+++
+++	return genphy_config_aneg(phydev);
+++}
+++
+++static int qca807x_resume(struct phy_device *phydev)
+++{
+++	struct qca807x_priv *priv = phydev->priv;
+++	int ret, val;
+++
+++	if (phydev->sfp_bus) {
+++		ret = phy_write(phydev, QCA807X_CHIP_CONFIGURATION,
+++				priv->sfp_cfg);
+++		if (ret)
+++			return ret;
+++	}
+++
+++	ret = phy_modify(phydev, MII_BMCR, BMCR_PDOWN | BMCR_RESET,
+++			 BMCR_RESET);
+++	if (ret)
+++		return ret;
+++
+++	ret = phy_read_poll_timeout(phydev, MII_BMCR, val,
+++				    !(val & BMCR_RESET), 50000, 600000, true);
+++	if (ret)
+++		return ret;
+++
+++	ret = phy_write(phydev, MII_BMCR, BMCR_ANENABLE | BMCR_ANRESTART);
+++	if (ret)
+++		return ret;
+++
+++	return qca807x_disable_eee(phydev);
+++}
+++
+++static int qca807x_suspend(struct phy_device *phydev)
+++{
+++	return phy_write(phydev, MII_BMCR, BMCR_PDOWN);
++ }
++
++ static int qca807x_update_stats(struct phy_device *phydev)
++@@ -810,14 +994,15 @@
++ 		/* PHY_GBIT_FEATURES */
++ 		.probe		= qca807x_probe,
++ 		.config_init	= qca807x_config_init,
+++		.config_aneg	= qca807x_config_aneg,
++ 		.read_status	= qca807x_read_status,
++ 		.config_intr	= at803x_config_intr,
++ 		.handle_interrupt = at803x_handle_interrupt,
++ 		.soft_reset	= genphy_soft_reset,
++ 		.get_tunable	= at803x_get_tunable,
++ 		.set_tunable	= at803x_set_tunable,
++-		.resume		= genphy_resume,
++-		.suspend	= genphy_suspend,
+++		.resume		= qca807x_resume,
+++		.suspend	= qca807x_suspend,
++ 		.cable_test_start	= qca807x_cable_test_start,
++ 		.cable_test_get_status	= qca808x_cable_test_get_status,
++ 		.update_stats		= qca807x_update_stats,
++@@ -832,14 +1017,15 @@
++ 		/* PHY_GBIT_FEATURES */
++ 		.probe		= qca807x_probe,
++ 		.config_init	= qca807x_config_init,
+++		.config_aneg	= qca807x_config_aneg,
++ 		.read_status	= qca807x_read_status,
++ 		.config_intr	= at803x_config_intr,
++ 		.handle_interrupt = at803x_handle_interrupt,
++ 		.soft_reset	= genphy_soft_reset,
++ 		.get_tunable	= at803x_get_tunable,
++ 		.set_tunable	= at803x_set_tunable,
++-		.resume		= genphy_resume,
++-		.suspend	= genphy_suspend,
+++		.resume		= qca807x_resume,
+++		.suspend	= qca807x_suspend,
++ 		.cable_test_start	= qca807x_cable_test_start,
++ 		.cable_test_get_status	= qca808x_cable_test_get_status,
++ 		.led_brightness_set = qca807x_led_brightness_set,

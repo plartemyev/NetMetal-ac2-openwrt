@@ -61,14 +61,50 @@ The port keeps reverse engineering and implementation separated:
      accepts only `1000BASEX`/`100BASEX`), so fiber loopback validation
      remains pending.
 
+4. **Copper-SFP reverse-engineering session (offline, 2026-12-24)**
+   - Inputs: RouterOS 7.25.2 extracted ARM modules (`ath8327.ko`,
+     `phy_helper.ko`, `switch.ko`, `dakota_eth.ko`, etc.), captured
+     `dtb_config.dts`, existing hardware diagnostics/research docs, and
+     gitignored offline captures only.
+   - No router commands, hardware access, OpenWrt source changes or vendor
+     source copying.
+   - Output: `docs/sfp-routeros-behavior-spec.md` with register-level
+     behavioral requirements (R1–R6), confidence labels, citations and
+     open questions.
+   - Follow-up verification corrected the conditional board path details
+     (PHY4 `reg31` writers, board-gated PHY5 `reg0x0b`, PSGMII `0x288`,
+     MMD7 `0x807e` absence).
+
+5. **Copper-SFP clean-room implementation session (separate fresh agent
+   context, 2026-12-24)**
+   - Inputs: `docs/sfp-routeros-behavior-spec.md`, `docs/hardware-spec.md`,
+     OpenWrt snapshot source tree and the existing clean-room board patch
+     only.
+   - Barred from `tmp/re/`, `tmp/kit/`, `tmp/sfp-bringup/`, prior test
+     patches/captures, vendor binaries and vendor DTS text.
+   - Outputs: `patches/openwrt-0002-ipq40xx-add-QCA8072-copper-SFP-support.patch`
+     (adds kernel patch `713-net-phy-qca807x-support-copper-SFP-modules.patch`)
+     and `docs/sfp-cleanroom-implementation.md`.
+   - Validation: inner and outer patches pass `checkpatch.pl --strict
+     --no-tree --no-signoff`; modified `qca807x.c` compiles cleanly as an ARM
+     object with target `-Werror` flags; outer patch applies cleanly to the
+     snapshot with board-support changes. Hardware RAM validation pending.
+
 ## Current clean-room deliverables
 
 - `docs/hardware-spec.md` — hardware specification (reverse-engineering
   output).
+- `docs/sfp-routeros-behavior-spec.md` — copper-SFP behavioral specification
+  (reverse-engineering output).
+- `docs/sfp-cleanroom-implementation.md` — copper-SFP implementation mapping
+  and staged hardware test plan.
 - `docs/clean-room.md` — this process record.
 - `patches/openwrt-0001-ipq40xx-add-support-for-MikroTik-NetMetal-ac2.patch`
   — clean-room OpenWrt implementation (Phase 2/3 code; RAM-validated on
   2026-12-22, flash boot pending).
+- `patches/openwrt-0002-ipq40xx-add-QCA8072-copper-SFP-support.patch` —
+  clean-room copper-SFP kernel patch (compile/checkpatch validated, hardware
+  test pending).
 
 ## Hardware verification still required
 

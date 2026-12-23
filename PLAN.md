@@ -310,7 +310,12 @@ metadata is correct.
       (`CONFIG_MARVELL_PHY` off). Investigating the 100 Mbit/s RouterOS
       behaviour, module PHY mode/init and QCA8072 SerDes setup remains open;
       fiber-module test required for the 1000BASE-X path
-      (`docs/sfp-openwrt-research.md`).
+      (`docs/sfp-openwrt-research.md`). Offline RouterOS firmware RE and a
+      clean-room candidate patch are complete
+      (`docs/sfp-routeros-behavior-spec.md`,
+      `docs/sfp-cleanroom-implementation.md`,
+      `patches/openwrt-0002-ipq40xx-add-QCA8072-copper-SFP-support.patch`);
+      RAM hardware test of that candidate remains pending.
 - [ ] Fiber-mode validation with the 1000BASE-X module + optical loopback:
       link up (disable 1000BASE-X autoneg if the loopback link stalls),
       DDMI via `ethtool -m`, LOS toggles when the loopback is pulled,
@@ -555,7 +560,11 @@ eSIM:
   (`docs/sfp-routeros-diagnostics.md`), but the first OpenWrt fallback RAM
   test accepted the module and stayed link-down; module 88E1111/host-mode and
   QCA8072 SerDes initialization remain open
-  (`docs/sfp-openwrt-research.md`).
+  (`docs/sfp-openwrt-research.md`). Offline RE spec and clean-room candidate
+  patch now exist (`docs/sfp-routeros-behavior-spec.md`,
+  `docs/sfp-cleanroom-implementation.md`); hardware test of the candidate
+  and confirmation of the open RouterOS QCOM-branch/100 Mbit/s questions
+  remain pending.
 - LTE data session, APN/PIN handling and throughput; EP06 `03A08` eSIM
   behaviour with a physical eUICC; is `04A22+` mandatory?
 - Flash install, 10 cold boots, sysupgrade/failsafe, Netinstall recovery.
@@ -604,3 +613,4 @@ eSIM:
 | 2026-12-23 | Captured RouterOS copper-SFP diagnostics in `docs/sfp-routeros-diagnostics.md`: OptTech OTSFP-TX links at 1 Gbps full duplex, EEPROM/control signals/counters clean, ~889/620 Mbit/s through the SFP cage. Confirms hardware/cage work; OpenWrt `qca807x` SGMII/1000BASE-T rejection is the remaining driver issue. |
 | 2026-12-23 | Offline SFP research (`docs/sfp-openwrt-research.md`): QCA8072 PSGMII combo mode only supports 1000BASE-X/100BASE-FX (SGMII only in unusable QSGMII+SGMII option 3); module must fall back to 1000BASE-X at 1 Gbps. Built test-only RAM initramfs (not hardware-tested) with candidate `qca807x` fallback patch and `ethtool`; hardware RAM test pending. |
 | 2026-12-24 | Hardware test: RouterOS linked the copper SFP at 100 Mbit/s when Archer WAN PHY was forced to 100BASE-TX and passed ARP; OpenWrt test image accepted the SGMII-selected module but `sfp1` stayed no-carrier. Module contains unbound Marvell 88E1111 (`0x01410cc2`); manual register matrices failed. QCA package mode 4 broke `ether1`; a runtime PSGMII control-PHY reset dropped management and required a power cycle. Netboot server stopped before recovery so NAND RouterOS boots next. |
+| 2026-12-24 | Offline isolated RE of RouterOS 7.25.2 modules produced `docs/sfp-routeros-behavior-spec.md`: RouterOS never accesses the module 88E1111; it full-writes QCA8072 PHY4 reg `0x1f` to `0x0503`, never sets MMD7 `0x807e`, uses EEPROM-based copper/100FX classification, and has a conditional QCOM package/PSGMII calibration path whose live branch remains open. Fresh clean-room implementation session produced `patches/openwrt-0002-ipq40xx-add-QCA8072-copper-SFP-support.patch` and `docs/sfp-cleanroom-implementation.md`; checkpatch and ARM compile pass, hardware RAM test pending. |

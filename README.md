@@ -31,6 +31,16 @@ a merged PR to `openwrt/openwrt` and a Table of Hardware page.
   ID `0x01410cc2`); host-mode/module initialization and QCA8072 SerDes setup
   remain open, and fiber 1000BASE-X validation is still pending
   (`docs/sfp-openwrt-research.md`).
+- **RouterOS copper-SFP firmware RE + clean-room implementation: complete
+  offline, hardware test pending** (2026-12-24) — isolated offline RE of
+  RouterOS 7.25.2 `ath8327.ko`/`phy_helper.ko` produced the sanitized
+  behavioral spec `docs/sfp-routeros-behavior-spec.md` (RouterOS leaves the
+  module 88E1111 untouched, full-writes QCA8072 PHY4 `reg 0x1f = 0x0503`,
+  never sets MMD7 `0x807e`, and has a conditional package/PSGMII calibration
+  path). A fresh clean-room session produced
+  `patches/openwrt-0002-ipq40xx-add-QCA8072-copper-SFP-support.patch` and
+  `docs/sfp-cleanroom-implementation.md`; patch checkpatch/compile pass, RAM
+  hardware validation pending.
 - **Verdict: feasible, but not supported by OpenWrt upstream today.**
 
 OpenWrt has no NetMetal ac² board DTS or device entry. The work is a board
@@ -80,8 +90,11 @@ SIM data are deliberately omitted.
 | `docs/hardware-spec.md` | Sanitized offline reverse-engineering hardware spec |
 | `docs/sfp-routeros-diagnostics.md` | RouterOS copper-SFP diagnostics and throughput baseline |
 | `docs/sfp-openwrt-research.md` | OpenWrt SFP copper bring-up research, options and test plan |
+| `docs/sfp-routeros-behavior-spec.md` | Offline RouterOS copper-SFP behavioral spec (clean-room RE output) |
+| `docs/sfp-cleanroom-implementation.md` | Clean-room copper-SFP implementation notes and hardware test plan |
 | `docs/clean-room.md` | Clean-room separation record and deliverables |
 | `patches/openwrt-0001-ipq40xx-add-support-for-MikroTik-NetMetal-ac2.patch` | Clean-room OpenWrt snapshot board-support patch |
+| `patches/openwrt-0002-ipq40xx-add-QCA8072-copper-SFP-support.patch` | Clean-room QCA8072 copper-SFP kernel patch (hardware test pending) |
 
 ## Ground rules
 
