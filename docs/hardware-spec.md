@@ -142,17 +142,22 @@ for its `qca807x_sfp_ops` insertion/removal handling.
 
 SFP module present in the unit at capture time was a copper RJ45 module
 (OptTech OTSFP-TX). RouterOS 7.25.2 drives it at 1 Gbps full duplex and
-passes traffic through it (`docs/sfp-routeros-diagnostics.md`), so the cage
-wiring and PHY data path are functional. On OpenWrt RAM bring-up its EEPROM
-and `sff,sfp` state machine were readable (I²C, module present, LOS), but
-`sfp_select_interface()` selects `PHY_INTERFACE_MODE_SGMII` from its
-1000BASE-T capability and in-tree `qca807x_sfp_insert()` accepts only
+passes traffic through it, and also passed ARP with the Archer WAN port forced
+to 100 Mbit/s (`docs/sfp-routeros-diagnostics.md`), so the cage wiring and PHY
+data path are functional. On OpenWrt RAM bring-up its EEPROM and `sff,sfp`
+state machine were readable (I²C, module present, LOS), and the module's
+internal Marvell 88E1111 PHY was detected over SFP MDIO-over-I²C
+(`i2c:sfp:16`, PHY ID `0x01410cc2`) but is unbound because `CONFIG_MARVELL_PHY`
+is disabled. `sfp_select_interface()` selects `PHY_INTERFACE_MODE_SGMII` from
+its 1000BASE-T capability and in-tree `qca807x_sfp_insert()` accepts only
 `1000BASEX`/`100BASEX`, so it is rejected with
-`Incompatible SFP module inserted`. There is no DT-only override; a
-1000BASE-X fallback patch for SGMII-selected copper modules in `qca807x` is
-the candidate bring-up path (see `docs/sfp-openwrt-research.md`, hardware test
-pending), and a 1000BASE-X fiber module + optical loopback is still required
-to validate the fiber path.
+`Incompatible SFP module inserted`. A test-only OpenWrt RAM image with a
+generic SGMII-selected-copper-module fallback in `qca807x` accepted the module
+(`SGMII SFP module, trying 1000Base-X fallback`) but did not bring the link up.
+There is no DT-only override; the 100 Mbit/s RouterOS behaviour, module PHY
+mode/init and QCA8072 SerDes setup remain open (see
+`docs/sfp-openwrt-research.md`), and a 1000BASE-X fiber module + optical
+loopback is still required to validate the fiber path.
 
 ## 4. PCIe/USB and LTE
 

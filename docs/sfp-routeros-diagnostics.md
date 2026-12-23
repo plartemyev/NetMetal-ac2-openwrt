@@ -175,6 +175,32 @@ in the path (likely CPU/IRQ asymmetry); the link itself negotiated 1 Gbps full
 duplex and reported no errors. All temporary routing/switch changes used for
 the test were reverted afterwards.
 
+## 100BASE-TX link test
+
+On 2026-12-23/24 the Archer C7 WAN port was forced to advertise only 100BASE-TX
+while the copper SFP was connected to it:
+
+- RouterOS `sfp1 advertise=100M-baseT-full` alone did not change the link.
+- Forcing the Archer WAN internal PHY (PHY0) through MDIO with
+  `/tmp/mii eth0 0 4 0x0101`, `/tmp/mii eth0 0 9 0x0000`,
+  `/tmp/mii eth0 0 0 0x1200` made Archer port 1 link at
+  `100baseT full-duplex auto`.
+- `tcpdump` on Archer `eth0.2` captured bidirectional ARP over the SFP:
+  requests from NetMetal `sfp1` (`dc:2c:6e:3f:08:6a`) to `10.77.0.1` and
+  replies from Archer WAN (`b0:be:76:6b:74:f4`) to the NetMetal `sfp1` MAC.
+  ICMP ping from RouterOS timed out, likely due to the Archer WAN firewall, but
+  the ARP exchange proves L2 traffic passed at 100 Mbit/s.
+- RouterOS `/interface ethernet monitor sfp1 once` still reported `rate: 1Gbps`
+  and stale partner advertisements during this test, so the RouterOS SFP
+  monitor speed fields are not authoritative for this module; use the Archer
+  port state and traffic capture.
+- Archer PHY0 was restored to `reg4=0x0de1`, `reg9=0x0200`, reset `reg0=0x1200`;
+  Archer port 1 returned to `1000baseT full-duplex auto`.
+
+This shows the module can pass traffic with a 100BASE-TX copper link under
+RouterOS and should be accounted for when reproducing RouterOS behaviour in
+OpenWrt.
+
 ## What this means for OpenWrt
 
 - RouterOS proves that the QCA8072 combo PHY, SFP cage wiring, control GPIOs

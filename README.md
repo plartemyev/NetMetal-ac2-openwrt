@@ -24,10 +24,13 @@ a merged PR to `openwrt/openwrt` and a Table of Hardware page.
   rejects it (SGMII vs 1000BASEX/100BASEX), and fiber 1000BASE-X validation
   remains pending. Physical LED/button/UART/USB-A checks and flash install
   pending.
-- **SFP copper bring-up research: offline complete** (2026-12-23) — QCA8072
-  PSGMII combo mode has no SGMII; candidate fix is an `at803x`-style
-  1000BASE-X fallback path in `qca807x`, and a test-only RAM initramfs is
-  built (hardware test pending; see `docs/sfp-openwrt-research.md`).
+- **SFP copper bring-up research: hardware-tested** (2026-12-24) — RouterOS
+  also passes traffic with a forced 100 Mbit/s copper link; the OpenWrt
+  `qca807x` SGMII-selected-module fallback test image accepts the module but
+  no link comes up. The module contains an unbound Marvell 88E1111 (module PHY
+  ID `0x01410cc2`); host-mode/module initialization and QCA8072 SerDes setup
+  remain open, and fiber 1000BASE-X validation is still pending
+  (`docs/sfp-openwrt-research.md`).
 - **Verdict: feasible, but not supported by OpenWrt upstream today.**
 
 OpenWrt has no NetMetal ac² board DTS or device entry. The work is a board
