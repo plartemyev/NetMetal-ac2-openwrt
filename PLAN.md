@@ -298,7 +298,7 @@ metadata is correct.
 - [x] Check `/proc/mtd`, dmesg for oops/warnings, PHY probe, SFP insert/remove,
       USB enumeration (sysfs; `lsusb` not in image), Wi-Fi radios, BDF files
       and MAC addresses.
-- [ ] Test ether1 and the SFP copper module; run `iperf3`. Ether1 1 Gbps
+- [x] Test ether1 and the SFP copper module; run `iperf3`. Ether1 1 Gbps
       link/ping verified. RouterOS baseline (2026-12-23): the copper SFP
       module links at 1 Gbps full duplex and passes traffic (~866–889 Mbit/s
       one direction, ~617–620 Mbit/s the other; see
@@ -327,31 +327,55 @@ metadata is correct.
       C7-limited; with C7 switch hairpin and OpenWrt endpoint single-stream
       756.9 Mbit/s push / 935.2 Mbit/s pull and 4-stream aggregate ~919
       Mbit/s both directions (SFP counters verified). Physical hotplug
-      remains to be measured.
+      RAM-validated 2026-12-24: multiple module removals/reinsertions
+      produced mod-def0/LOS and carrier down/up transitions, EEPROM re-read on
+      each insert, and restored the 1 Gbps/full link with clean ping/counters.
+      Ether1 iperf3 (10 s): single-stream 669 Mbit/s devVM→OpenWrt (90
+      retrans) / 940 Mbit/s OpenWrt→devVM; 4-stream 596/940 Mbit/s; ether1
+      error counters zero.
 - [ ] Fiber-mode validation with the 1000BASE-X module + optical loopback:
       link up (disable 1000BASE-X autoneg if the loopback link stalls),
       DDMI via `ethtool -m`, LOS toggles when the loopback is pulled,
       ingress/egress counters move (frames loop back on the same port).
-- [x] Test LTE modem enumeration/control: Quectel EP06-E (`2c7c:0306`) on
-      usb1, `option` ttyUSB0–3 (AT on ttyUSB2), `cdc_mbim` `/dev/cdc-wdm0`
-      + `wwan0`; `ATI`/`AT+CGMM` and `umbim caps` pass. Data session remains
-      Phase 6.
+- [x] Test LTE modem enumeration/control and MBIM data session: Quectel
+      EP06-E (`2c7c:0306`) on usb1, `option` ttyUSB0–3 (AT on ttyUSB2),
+      `cdc_mbim` `/dev/cdc-wdm0` + `wwan0`; `ATI`/`AT+CGMM` and `umbim caps`
+      pass. RAM bench 2026-12-24: MBIM profile from the RouterOS backup came
+      up after `AT+CFUN=1` (RouterOS left the modem at CFUN=0); registered
+      home, IPv4 default route, DNS and HTTP/HTTPS 204 connectivity checks
+      pass. IPv6/roaming/band policy, throughput and eSIM remain Phase 6.
+- [x] Wi-Fi AP validation (2026-12-24, phone client 802.11n 1×1): both
+      radios up as WPA2-PSK APs; phone associated to 5 GHz (ch36 VHT80,
+      150 Mbps PHY) and 2.4 GHz (ch1 HT20, 72 Mbps PHY). iperf3 5 GHz
+      ~88–117 Mbit/s both ways; 2.4 GHz ~43–54 Mbit/s uplink / ~10 Mbit/s
+      downlink with retransmits. Laptop retest, WPA3, 11ac 80 MHz and DFS
+      validation remain pending.
+- [x] USB-A mass storage (2026-12-24): 8 GB vfat flash enumerated on the
+      second xHCI (usb3 bus), mounted, write test passed, clean unmount;
+      re-enumerated after RAM reboot.
+- [x] Visual LED mapping (2026-12-24): toggled all 8 LEDs; panel order
+      POWER, SFP, ETH, SIGNAL1–5 confirmed matching sysfs `blue:power`,
+      `green:user`, `green:link-act`, `green:signal1..5`.
 - [x] Iterate the DTS until all blocks probe cleanly (added partition
       address/size cells and GPIO49 LTE-reset output-low hog; rebuilt images;
-      dmesg warning-free apart from expected copper-SFP rejection).
+      dmesg warning-free with the copper SFP accepted via the qca807x patch).
 - [x] Collect PR evidence as you go: RAM-boot dmesg, `/proc/mtd`, BDF files,
       MAC addresses, USB sysfs, AT/MBIM query results (device-unique values
       remain in gitignored `tmp/kit/`).
 
 Acceptance: all blocks present; no panics; Ethernet, Wi-Fi and modem work in
 RAM. 2026-12-22 RAM bring-up: probing/control baseline passes; Ethernet link
-and ping pass, both Wi-Fi radios load per-board BDFs (AP/association testing
-still pending), modem enumerates and answers AT/MBIM control; base board
-bring-up needed no new kernel patches. RouterOS baseline confirms the copper
-SFP module works at 1 Gbps (`docs/sfp-routeros-diagnostics.md`); the copper
-SFP was later RAM-validated with the minimal polarity + SGMII-acceptance fix
-(above; one separate upstreamable `qca807x` kernel patch,
-`patches/openwrt-0002-...`), and fiber loopback remains pending.
+and ping pass, both Wi-Fi radios load per-board BDFs, modem enumerates and
+answers AT/MBIM control; base board bring-up needed no new kernel patches.
+RouterOS baseline confirms the copper SFP module works at 1 Gbps
+(`docs/sfp-routeros-diagnostics.md`); the copper SFP was later RAM-validated
+with the minimal polarity + SGMII-acceptance fix (above; one separate
+upstreamable `qca807x` kernel patch, `patches/openwrt-0002-...`), including
+physical hotplug on 2026-12-24. The 2026-12-24 RAM bench also validated
+Ether1 iperf3, MBIM LTE IPv4 data connectivity, dual-band WPA2 AP operation
+with a phone client, USB-A mass storage and visual LED mapping; fiber
+1000BASE-X loopback, laptop/11ac/DFS/WPA3 Wi-Fi validation, reset button,
+physical UART and flash/recovery remain pending.
 
 ### Phase 5 — Flash and validate
 
@@ -372,15 +396,20 @@ Phase 6 does not need a second reflash.
 Modem enumeration and data are upstream-PR requirements; eSIM (`lpac`) and
 any modem firmware upgrade are downstream extras and can follow the PR.
 
-- [ ] Determine the modem mode. It is currently MBIM
-      (`AT+QCFG="usbnet",2`), stored in modem NVRAM. Either include MBIM
-      support or switch to QMI (`AT+QCFG="usbnet",0`, then reboot). The
-      switch persists: set it back before any RouterOS rollback, or rely on
-      RouterOS 7.25 handling both modes.
-- [ ] Verify the AT/DM serial ports enumerate via `kmod-usb-serial-option`
+- [x] Determine the modem mode. It is currently MBIM
+      (`AT+QCFG="usbnet",2`), stored in modem NVRAM; the RAM bench used MBIM
+      via `cdc_mbim`/`umbim` successfully, so keep MBIM for the default image.
+      Switching to QMI (`AT+QCFG="usbnet",0`) would persist and require
+      setting it back before any RouterOS rollback; not needed.
+- [x] Verify the AT/DM serial ports enumerate via `kmod-usb-serial-option`
       (`option.c` carries a `QUECTEL_PRODUCT_EP06` entry for `2C7C:0306`);
-      fallback: `usbserial` `new_id` with the VID:PID.
+      verified ttyUSB0–3 with AT on ttyUSB2. Fallback: `usbserial` `new_id`
+      with the VID:PID.
 - [ ] Configure the APN, IPv4/IPv6, roaming and band policy; test throughput.
+      MBIM IPv4 data with the APN/auth from the RouterOS backup is
+      RAM-validated (2026-12-24); IPv6, roaming/band policy and throughput
+      remain pending. Note EP06 may be left at `AT+CFUN=0` after RouterOS
+      boot and needs `AT+CFUN=1` before MBIM registration.
 - [ ] eSIM: use a physical eUICC card (the board has no onboard eSIM and no
       `sim-slot=esim`). Install `lpac` (2.3.0 in 25.12) and use the AT backend
       on the modem AT port; provision with ether1 as the internet path.
@@ -532,6 +561,13 @@ eSIM:
 | miniPCIe | Modem power cycle | Modem returns after reboot |
 | Thermal | 1 h load | No throttling/oops |
 
+RAM bench status (2026-12-24): Ethernet, copper SFP + physical hotplug,
+USB-A mass storage, all 8 LEDs and LTE MBIM IPv4 data connectivity were
+exercised; both Wi-Fi bands associated and passed traffic with a phone client
+(laptop retest pending). Boot/cold-boots, failsafe, sysupgrade, reset button,
+physical UART, fiber 1000BASE-X loopback, eSIM, miniPCIe power-cycle and
+thermal tests remain.
+
 ## 10. Risks and mitigations
 
 | Risk | Impact | Mitigation |
@@ -565,10 +601,13 @@ eSIM:
 
 - UART header location/pinout and physical console verification (GPIO16/17
   assumed from upstream hAP ac³; UART controller initialises).
-- Physical LED-to-label mapping and reset button/failsafe behaviour.
-- USB-A controller assignment (expected `usb2@6000000`) and device test.
-- SFP 1000BASE-X fiber-module validation and physical hotplug removal/
-  reinsertion. Copper 1000BASE-T operation is RAM-validated at 1 Gbps/full
+- Reset button/failsafe behaviour. LED-to-label mapping is verified
+  (POWER, SFP, ETH, SIGNAL1–5; sysfs toggles match).
+- USB-A controller assignment (enumerates on the second xHCI usb3 bus as
+  expected `usb2@6000000` path) — mass-storage mount/write test passed
+  2026-12-24; reconcile DTS naming during upstream review.
+- SFP 1000BASE-X fiber-module validation. Copper 1000BASE-T operation is
+  RAM-validated at 1 Gbps/full
   with bidirectional traffic, forced 100 Mbit/s copper renegotiation, and
   down/up recovery using the active-low TX_DISABLE DTS fix plus one-case
   `qca807x` SGMII acceptance
@@ -577,11 +616,20 @@ eSIM:
   caused by active-high `tx-disable-gpios` holding the module transmitter
   disabled. OpenWrt SFP throughput is measured (single-stream 756.9/935.2
   Mbit/s push/pull; 4-stream ~919 Mbit/s each way; iperf3 via C7 CPU endpoint
-  290/248 Mbit/s, C7-limited). RouterOS live FDT/QCOM-branch details remain
-  open; module 88E1111 is intentionally left unbound/default.
-- LTE data session, APN/PIN handling and throughput; EP06 `03A08` eSIM
-  behaviour with a physical eUICC; is `04A22+` mandatory?
-- Flash install, 10 cold boots, sysupgrade/failsafe, Netinstall recovery.
+  290/248 Mbit/s, C7-limited). Physical hotplug was RAM-validated on
+  2026-12-24 (multiple remove/reinsert cycles, mod-def0/LOS and carrier
+  transitions, EEPROM re-read, link/traffic/counter recovery). RouterOS live
+  FDT/QCOM-branch details remain open; module 88E1111 is intentionally left
+  unbound/default.
+- LTE MBIM IPv4 data connectivity is RAM-validated (APN/auth from RouterOS
+  backup; required `AT+CFUN=1` after RouterOS left the EP06 at CFUN=0).
+  IPv6/roaming/band policy, throughput, APN/PIN handling and EP06 `03A08`
+  eSIM behaviour with a physical eUICC remain open; is `04A22+` mandatory?
+- Wi-Fi AP association is RAM-validated on both bands with a phone client
+  (802.11n 1×1); laptop/2×2 throughput, 11ac 80 MHz, DFS and WPA3 validation
+  remain open.
+- Flash install, 10 cold boots, sysupgrade/failsafe, Netinstall recovery,
+  reset button and physical UART console.
 
 ## 13. References
 
@@ -630,6 +678,7 @@ eSIM:
 | 2026-12-24 | Offline isolated RE of RouterOS 7.25.2 modules produced `docs/sfp-routeros-behavior-spec.md`: RouterOS never accesses the module 88E1111; it full-writes QCA8072 PHY4 reg `0x1f` to `0x0503`, never sets MMD7 `0x807e`, uses EEPROM-based copper/100FX classification, and has a conditional QCOM package/PSGMII calibration path whose live branch remains open. Fresh clean-room implementation session produced `patches/openwrt-0002-ipq40xx-add-QCA8072-copper-SFP-support.patch` and `docs/sfp-cleanroom-implementation.md`; checkpatch and ARM compile pass, hardware RAM test pending. |
 | 2026-12-24 | Hardware RAM validation found OpenWrt's remaining blocker: cage TX_DISABLE on GPIO27 is physically active-low, so `GPIO_ACTIVE_HIGH` held the module TX disabled. DTS changed to `GPIO_ACTIVE_LOW` in the board patch; clean-room kernel patch trimmed to the minimal `case PHY_INTERFACE_MODE_SGMII:` in `qca807x_sfp_insert()`. Clean full rebuild validated: `sfp1` links 1 Gbps/full, bidirectional ping and counters clean, forced 100 Mbit/s copper traffic passes with host at 1 Gbps/full, `sfp1` down/up toggles GPIO27 and recovers; RouterOS restored; fiber loopback/hotplug still pending. |
 | 2026-12-24 | Negative control (active-low DTS, unmodified upstream `qca807x`) rejects the OTSFP-TX (`Incompatible SFP module inserted`, SFP state error, `tx_disable:1`, `sfp1` no-carrier, PHY4 reg31=`0x8500`). Throughput bench on minimal image: `iperf3` via C7 CPU endpoint 290/248 Mbit/s (C7-limited); C7 switch hairpin + OpenWrt endpoint single-stream 756.9 Mbit/s push / 935.2 Mbit/s pull, 4-stream aggregate ~919 Mbit/s both directions, zero error counters (C7 port1 and OpenWrt SFP counters verified). Temporary second DSA bridge `br-sfp` caused unicast forwarding loss and required a power cycle; router restored to RouterOS, C7 config restored. |
+| 2026-12-24 | Expanded RAM validation bench on private test overlay/initramfs (WPA2 APs on both radios, static management LAN with DHCP off, MBIM LTE profile from backup, `ethtool`/`iperf3`/`tcpdump`, USB-storage modules). Results: Ether1 iperf3 single-stream 669/940 Mbit/s (devVM→OpenWrt/reverse, 90 retrans ingress) and 4-stream 596/940 Mbit/s, zero errors; EP06 left at `AT+CFUN=0` after RouterOS boot, `AT+CFUN=1` enabled MBIM IPv4 data (default route, DNS, HTTP/HTTPS 204); Wi-Fi 5 GHz ~88–117 Mbit/s both ways and 2.4 GHz ~43–54/10 Mbit/s with a 802.11n 1×1 phone client (laptop retest pending); USB-A mass-storage mount/write passed; all 8 LEDs toggled and panel mapping confirmed (POWER, SFP, ETH, SIGNAL1–5); SFP copper physical hotplug recovered cleanly after multiple removals/reinsertions. Build note: stale unpatched kernel build dir from the negative control had to be forced to apply patch 713. No flash writes; RouterOS and C7 restored. |
 
 ## 15. Copper-SFP kernel upstreaming and local-carry plan
 
@@ -680,8 +729,10 @@ for own images until the change reaches OpenWrt's kernel.
 
 - [ ] Finish the board validation items that are actual acceptance blockers:
       flash boot + 10 cold boots, sysupgrade/failsafe, Netinstall recovery,
-      fiber 1000BASE-X loopback, LEDs/button/UART/USB-A, Wi-Fi AP tests, LTE
-      data/eSIM as applicable.
+      fiber 1000BASE-X loopback, reset button/physical UART, laptop Wi-Fi
+      retest (2×2/11ac/DFS/WPA3), LTE IPv6/roaming/throughput and eSIM as
+      applicable (RAM bench already covered Ether1, copper SFP + hotplug,
+      both-band WPA2 AP association, MBIM IPv4 data, USB-A and LED mapping).
 - [ ] Submit the board-support PR with DTS (including active-low
       `tx-disable-gpios`), image entry, board.d and caldata hotplug. Keep it
       free of copper-SFP kernel hacks; describe the copper-module limitation

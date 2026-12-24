@@ -212,14 +212,15 @@ active-low DTS but unmodified upstream `qca807x` still rejects the module
 counters verified: `iperf3` via C7 CPU endpoint 290 Mbit/s (devVM→C7) /
 248 Mbit/s (C7→devVM) limited by C7 MIPS CPU; with C7 switch hairpin and
 OpenWrt endpoint single-stream 756.9 Mbit/s push / 935.2 Mbit/s pull and
-4-stream aggregate ~919 Mbit/s both directions. Fiber 1000BASE-X loopback
-and physical hotplug remain pending.
+4-stream aggregate ~919 Mbit/s both directions. Physical hotplug was
+RAM-validated on 2026-12-24 (multiple remove/reinsert cycles with
+mod-def0/LOS and carrier transitions, EEPROM re-read, link/traffic/counter
+recovery); fiber 1000BASE-X loopback remains pending.
 
 ## Further diagnostics / next steps
 
 Copper operation is now RAM-validated and throughput-benchmarked as above.
-Remaining SFP work is fiber 1000BASE-X loopback validation and physical
-hotplug.
+Remaining SFP work is fiber 1000BASE-X loopback validation.
 
 1. **Resolve the 100 Mbit/s discrepancy:** determine how RouterOS makes the
    module operate at 100 Mbit/s. OpenWrt hardware testing confirmed the

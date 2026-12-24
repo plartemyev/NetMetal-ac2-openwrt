@@ -22,7 +22,7 @@ a merged PR to `openwrt/openwrt` and a Table of Hardware page.
   baseline confirms the copper SFP module links at 1 Gbps full duplex and
   passes traffic (`docs/sfp-routeros-diagnostics.md`); the copper SFP issue
   was later resolved (next bullet), while fiber 1000BASE-X validation remains
-  pending. Physical LED/button/UART/USB-A checks and flash install pending.
+  pending. Flash install and remaining physical/recovery checks pending.
 - **SFP copper bring-up: RAM hardware-validated** (2026-12-24) — isolated
   offline RE of RouterOS 7.25.2 `ath8327.ko`/`phy_helper.ko` produced the
   sanitized behavioral spec `docs/sfp-routeros-behavior-spec.md` (RouterOS
@@ -38,9 +38,27 @@ a merged PR to `openwrt/openwrt` and a Table of Hardware page.
   the SGMII patch still rejects the module as expected; SFP throughput
   measured 756.9 Mbit/s push / 935.2 Mbit/s pull single-stream and ~919
   Mbit/s both ways with 4 streams (C7 switch hairpin, OpenWrt endpoint;
-  iperf3 via C7 CPU endpoint 290/248 Mbit/s, C7-limited). Fiber 1000BASE-X
-  loopback and physical hotplug validation remain pending
+  iperf3 via C7 CPU endpoint 290/248 Mbit/s, C7-limited). Physical hotplug
+  was RAM-validated on 2026-12-24: multiple module removals/reinsertions
+  produced mod-def0/LOS and carrier transitions, EEPROM re-read on each
+  insert, and restored the 1 Gbps/full link with clean traffic and counters.
+  Fiber 1000BASE-X loopback remains pending
   (`docs/sfp-openwrt-research.md`).
+- **Expanded RAM validation: complete for the board-only checks** (2026-12-24,
+  netbooted snapshot initramfs with a private test overlay: WPA2 AP on both
+  radios, static management LAN, MBIM LTE profile). Ether1 iperf3: single
+  stream 669 Mbit/s devVM→OpenWrt (90 retrans) / 940 Mbit/s reverse, 4-stream
+  596/940 Mbit/s, zero error counters. LTE EP06-E MBIM data session came up
+  (needed `AT+CFUN=1` after RouterOS left the modem at CFUN=0); registered
+  home, IPv4 default route, DNS and HTTP/HTTPS connectivity checks pass. An
+  802.11n 1×1 phone client associated to both APs: 5 GHz VHT80 ~88–117 Mbit/s
+  both ways; 2.4 GHz HT20 ~43–54 Mbit/s uplink / ~10 Mbit/s downlink with
+  retransmits (laptop retest pending). USB-A mass storage enumerated, mounted
+  and passed a write test; all eight LEDs were toggled and the front-panel
+  mapping confirmed (POWER, SFP, ETH, SIGNAL1–5). Flash install, 10 cold
+  boots, sysupgrade/failsafe, Netinstall recovery, reset button, physical
+  UART, fiber loopback, laptop Wi-Fi retest, LTE throughput and eSIM remain
+  pending. No flash writes were performed; RouterOS was restored.
 - **Verdict: feasible, but not supported by OpenWrt upstream today.**
 
 OpenWrt has no NetMetal ac² board DTS or device entry. The work is a board

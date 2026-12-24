@@ -219,29 +219,32 @@ Setup: NetMetal ac², `OTSFP-TX` in the SFP cage, Archer C7 port 1 at
   (push/pull, C7 switch hairpin + OpenWrt endpoint) and 4-stream aggregate
   ~919 Mbit/s both directions; iperf3 via C7 CPU endpoint 290/248 Mbit/s
   (C7 CPU-limited); counters confirm SFP traversal.
+- Physical hotplug (2026-12-24, multiple remove/reinsert cycles): carrier
+  down with `rx_los=1`, module remove/reinsert and EEPROM re-read logged on
+  each insertion, SGMII acceptance on each insert, final link restored at
+  1 Gbps/full with `moddef0=1`, `rx_los=0`, clean ping to the SFP partner,
+  moving counters and zero errors.
 
 **Still deferred / remaining test plan:**
 
 1. **1000BASE-X fiber module + optical loopback:** validate the preserved
    `1000BASEX` path, MMD7 `0x807e` behavior, link/status and traffic.
-2. **Physical hotplug:** remove/reinsert the module and verify
-   mod-def0/LOS transitions, carrier drop/restore, EEPROM re-read and no
-   stale state (port down/up has already passed).
-3. **EEPROM/DDMI edge cases:** `ethtool -m` already matches; optionally test
-   A2/DDMI and hotplug re-read on other modules. OTSFP-TX has no A2 read
-   (`[0x5c]=0`).
-4. **LOS assertion:** directly assert/verify LOS gating and module presence
-   reporting (not exercised by the copper traffic test).
-5. **Marvell 88E1111 binding:** optional only; currently unbound/default is
+2. **EEPROM/DDMI edge cases:** `ethtool -m` matches and EEPROM re-read during
+   physical hotplug is verified; optionally test A2/DDMI and other modules.
+   OTSFP-TX has no A2 read (`[0x5c]=0`).
+3. **LOS assertion:** `rx_los=1` was observed during removal/link-down and
+   cleared on link-up during hotplug monitoring; direct optical LOS
+   injection remains optional.
+4. **Marvell 88E1111 binding:** optional only; currently unbound/default is
    validated. Do not enable/bind without confirming interface-mode
    compatibility with the QCA host mode.
-6. **Deep 100 Mbit/s host-rate question:** forced 100BASE-TX partner traffic
+5. **Deep 100 Mbit/s host-rate question:** forced 100BASE-TX partner traffic
    works and host reports 1 Gbps/full; if needed, capture QCA PHY4 media
    status/module pages to confirm the host SerDes rate mechanism.
-7. **RouterOS QCOM/package calibration deltas:** deferred and not required
+6. **RouterOS QCOM/package calibration deltas:** deferred and not required
    for successful copper operation with the in-tree init; revisit only if
    future hardware shows a link issue.
-8. **TX_DISABLE electrical measurement:** functional polarity is verified
+7. **TX_DISABLE electrical measurement:** functional polarity is verified
    through GPIO state and link behavior; optional scope measurement remains.
 
 ## Build/integration notes
@@ -258,6 +261,9 @@ Setup: NetMetal ac², `OTSFP-TX` in the SFP cage, Archer C7 port 1 at
   `713-net-phy-qca807x-support-copper-SFP-modules.patch`, suitable for the
   main integration/build step. No image was rebuilt here; refresh the
   kernel build dir from pristine source before building if it still holds
-  older test-only edits.
+  older test-only edits. Note: an incremental build with a stale kernel
+  build directory left over from the negative-control test silently kept an
+  unpatched `qca807x.c`; force a clean kernel prepare/rebuild before final
+  images and PR evidence.
 - The outer patch and the inner kernel patch pass
   `scripts/checkpatch.pl --strict --no-tree --no-signoff`.

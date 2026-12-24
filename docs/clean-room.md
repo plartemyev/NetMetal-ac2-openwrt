@@ -98,8 +98,22 @@ The port keeps reverse engineering and implementation separated:
      4-stream aggregate ~919 Mbit/s both ways, zero error counters (SFP
      counters verified). Creating a temporary second DSA bridge (`br-sfp`)
      caused unicast forwarding loss and required a power cycle; keep a
-     single-bridge layout. Router returned to RouterOS with no flash writes;
-     fiber 1000BASE-X loopback and physical hotplug remain pending.
+     single-bridge layout. Physical hotplug was RAM-validated on 2026-12-24:
+     multiple module removals/reinsertions produced `mod-def0`/LOS and
+     carrier down/up transitions, EEPROM re-read on each insert, and restored
+     the 1 Gbps/full link with clean ping/counters. Router returned to
+     RouterOS with no flash writes; fiber 1000BASE-X loopback remains pending.
+   - Expanded RAM validation bench (2026-12-24, netbooted snapshot initramfs
+     with a private test overlay): Ether1 iperf3 669/940 Mbit/s single-stream
+     (devVM→OpenWrt / reverse; ingress with 90 retrans) and 596/940 Mbit/s
+     4-stream, zero error counters; EP06-E MBIM IPv4 data session (needed
+     `AT+CFUN=1` after RouterOS left the modem at CFUN=0), default route, DNS
+     and HTTP/HTTPS checks pass; Wi-Fi APs up on both radios with WPA2-PSK and
+     an 802.11n 1×1 phone client associated (5 GHz VHT80 ~88–117 Mbit/s both
+     ways; 2.4 GHz HT20 ~43–54 Mbit/s uplink / ~10 Mbit/s downlink with
+     retransmits, laptop retest pending); USB-A mass storage mounted/write
+     tested; all eight LEDs toggled and panel mapping confirmed; SFP copper
+     hotplug validated. No flash writes were performed.
 
 ## Current clean-room deliverables
 
@@ -123,8 +137,11 @@ The port keeps reverse engineering and implementation separated:
 RAM bring-up validated the probing/control baseline (including LTE modem
 enumeration and MBIM caps) and copper SFP operation (1 Gbps/full, traffic,
 forced 100 Mbit/s copper, down/up recovery, negative control without SGMII
-acceptance, and ~919 Mbit/s aggregate throughput bench). Physical UART console pinout,
-LED-to-label mapping, reset button/failsafe behaviour, USB-A device
-enumeration, SFP fiber 1000BASE-X loopback, physical SFP hotplug, LTE
-data/eSIM, sysupgrade and flash boot/cold-boot testing remain for the next
-maintenance steps. No flash write has been done yet.
+acceptance, and ~919 Mbit/s aggregate throughput bench). The 2026-12-24 RAM
+bench added Ether1 iperf3, MBIM LTE IPv4 data connectivity, dual-band WPA2 AP
+operation with a phone client, USB-A mass-storage mount/write, LED-to-label
+mapping, and physical SFP hotplug recovery. Still required: physical UART
+console pinout, reset button/failsafe behaviour, SFP fiber 1000BASE-X
+loopback, laptop/11ac/DFS/WPA3 Wi-Fi validation, LTE IPv6/roaming/band policy
+and throughput, eSIM, sysupgrade, Netinstall recovery and flash
+boot/cold-boot testing. No flash write has been done yet.

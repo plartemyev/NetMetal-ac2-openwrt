@@ -232,4 +232,5 @@ endpoint single-stream 756.9 Mbit/s push / 935.2 Mbit/s pull and 4-stream
 aggregate ~919 Mbit/s both directions, zero error counters. See
 `docs/sfp-routeros-behavior-spec.md`,
 `docs/sfp-cleanroom-implementation.md` and the patches under `patches/` for
-details; fiber 1000BASE-X loopback and physical hotplug remain pending.
+details; physical hotplug was RAM-validated on 2026-12-24, while fiber
+1000BASE-X loopback remains pending.

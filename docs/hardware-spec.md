@@ -168,9 +168,11 @@ unbound and at its power-on `reg27=0x829c`; negative control without the
 SGMII-acceptance patch still rejects the module; extra RouterOS
 register/EEPROM/EEE/QCOM sequences are not required for this copper link.
 `docs/sfp-routeros-behavior-spec.md` and
-`docs/sfp-cleanroom-implementation.md` record the details; a 1000BASE-X
-fiber module + optical loopback and physical hotplug removal/reinsertion are
-still required.
+`docs/sfp-cleanroom-implementation.md` record the details. Physical hotplug
+was RAM-validated on 2026-12-24: multiple module removals/reinsertions
+produced `mod-def0`/LOS and carrier down/up transitions, EEPROM re-read on
+each insert, and restored the 1 Gbps/full link with clean ping/counters. A
+1000BASE-X fiber module + optical loopback is still required.
 
 ## 4. PCIe/USB and LTE
 
@@ -180,7 +182,7 @@ still required.
 | USB speed | HS/USB 2.0 only; vendor DTB leaves USB3 SS PHY disabled | verified |
 | miniPCIe modem | Quectel EP06-E, USB `2c7c:0306`, MBIM | verified |
 | miniPCIe controller | `usb3@8a00000` path (EP06 on USB bus 1) | verified |
-| USB-A controller | expected `usb2@6000000` path | open (verify with device) |
+| USB-A controller | second xHCI (`60f8800.usb`/`6000000.usb`, usb3 bus); 8 GB vfat flash enumerated, mounted, wrote and unmounted cleanly | verified on 6.18 RAM bench (2026-12-24) |
 | USB power enable | GPIO44, active low power-off (drive high to enable) | verified on 6.18 RAM bring-up |
 | miniPCIe power enable | GPIO51, active low power-off (drive high to enable) | verified on 6.18 RAM bring-up |
 | LTE/modem reset | GPIO49, active-high reset (drive low to release) | verified on 6.18 RAM bring-up |
@@ -203,7 +205,9 @@ disabled as in the vendor DTB.
 
 Modem baseline (from the Phase 0 reconnaissance): Quectel EP06-E, firmware
 `EP06ELAR03A08M4G`, currently MBIM (`AT+QCFG="usbnet",2`); no onboard eSIM
-and no `sim-slot=esim`.
+and no `sim-slot=esim`. After a RouterOS boot the modem was observed at
+`AT+CFUN: 0`; OpenWrt needed `AT+CFUN=1` on the AT port before MBIM
+registration succeeded (RAM-validated MBIM IPv4 data session on 2026-12-24).
 
 ## 5. Wi-Fi
 
@@ -246,9 +250,10 @@ RouterOS's LED preset data (`nova/etc/leds/system.x3`) pairs the vendor node
 | signal 4 | `led4` | 30 | green | `led4` | modem signal bar |
 | signal 5 | `led5` | 31 | green | `led5` | modem signal bar |
 
-The GPIO-to-function mapping is **derived** from the vendor DTB plus LED
-preset/photo consistency; verify by toggling the eight GPIO LEDs in the next
-maintenance window if needed. The front-panel LEDs are all SoC GPIO LEDs; the
+The GPIO-to-function mapping was verified on 2026-12-24 by toggling all eight
+GPIO LEDs: front-panel order PWR, SFP, ETH, signal 1–5 matches
+`blue:power`, `green:user`, `green:link-act`, `green:signal1`..`signal5` in
+sysfs. The front-panel LEDs are all SoC GPIO LEDs; the
 vendor `ath8327` driver for this board skips registering its generic
 `%s-sfp-led` classdev and only registers the `%s-all-leds` group, consistent
 with dedicated GPIO LEDs rather than PHY LED outputs.

@@ -968,8 +968,9 @@ sufficient by hardware test). Confidence is given per item.
   hardware validation confirms the default power-on state (`reg27=0x829c`,
   mode 0xC, copper AN enabled) works with the module left unbound/default.
   If a Linux Marvell PHY driver is bound, ensure its configured interface
-  mode matches the QCA host mode. Module-detect/LOS can be managed by the
-  standard SFP core; physical hotplug removal/reinsert remains untested.
+  mode matches the QCA host mode. Module-detect/LOS are managed by the
+  standard SFP core; physical hotplug removal/reinsertion was RAM-validated
+  on 2026-12-24 (multiple cycles with EEPROM re-read and link recovery).
 
 **R2 — Host-side mode selection (hardware-validated minimal)**
 - Accept the SGMII-selected 1000BASE-T SFP in `qca807x_sfp_insert()`:
@@ -1032,8 +1033,9 @@ sufficient by hardware test). Confidence is given per item.
   propagation are sufficient; RouterOS's 10-jiffy poll timer and custom
   forced-speed status path are reference only, not requirements.
 - Link down/up via `ip link` works and toggles TX_DISABLE correctly. Physical
-  hotplug removal/reinsertion and recovery behavior remain to be validated
-  (open).
+  hotplug removal/reinsertion and recovery was RAM-validated on 2026-12-24
+  (multiple cycles: carrier down with `rx_los=1`, module remove/reinsert and
+  EEPROM re-read, restored 1 Gbps/full link and traffic).
 
 ---
 
@@ -1070,9 +1072,10 @@ sufficient by hardware test). Confidence is given per item.
 5. **Fiber 1000BASE-X module validation [open]**: a known 1000BASE-X fiber SFP
    with optical loopback/far end has not yet been tested; validates the
    QCA8072 combo SerDes path independently of the copper module.
-6. **Physical hotplug removal/reinsertion [open]**: not yet tested; verify
-   module-detect/LOS behavior, SFP core EEPROM re-read, TX_DISABLE state, and
-   link recovery on physical removal/reinsertion (including while linked).
+6. **Physical hotplug removal/reinsertion [validated 2026-12-24]**: multiple
+   removals/reinsertions while linked produced carrier down with `rx_los=1`,
+   module-detect/LOS transitions, EEPROM re-read on each insert, and restored
+   1 Gbps/full link with clean traffic/counters.
 7. **Switch revision branch [open]**: which debug/BMCR branch (revision
    `0x1201` or other) runs on this board.
 8. **RouterOS poll/status internals [open — non-blocking]**: exact HZ-dependent
@@ -1084,7 +1087,8 @@ sufficient by hardware test). Confidence is given per item.
 
 Completed 2026-12-24 tests (TX_DISABLE polarity, minimal SGMII acceptance
 driver, `reg31` readbacks, 100 Mbit/s copper behavior, stock QCOM package
-initialization) are recorded in section 7. Remaining tests:
+initialization, physical copper hotplug recovery) are recorded in section 7.
+Remaining tests:
 
 Use a dead-man reboot (hardware watchdog or scheduled watchdog as in
 `docs/sfp-openwrt-research.md`) for any PHY5/package register experiment; do
@@ -1095,9 +1099,10 @@ PSGMII link and required a power cycle).
    insert a known 1000BASE-X fiber SFP with optical loopback/far end and
    confirm stock qca807x acceptance, PHY4 link, and bidirectional traffic;
    optionally compare RouterOS reference behavior.
-2. **Physical hotplug removal/reinsertion**: remove and reinsert the copper
-   module while link is up/down; capture `/sys/kernel/debug/gpio` (GPIO27),
-   SFP core `rx_los`/module-present state, EEPROM re-read, and link recovery.
+2. **Physical hotplug removal/reinsertion (validated 2026-12-24)**: multiple
+   remove/reinsert cycles while linked produced carrier down with `rx_los=1`,
+   SFP core module-present/EEPROM re-read on each insert, and recovered
+   1 Gbps/full link with clean ping/counters.
 3. **RouterOS live read-only capture if ever available**: read
    `/proc/device-tree/compatible`, determine whether the QCOM branch executes
    (PHY4/PHY5 regs, PSGMII MMIO `0x1b4/0x288=0x8380`, MMD7 `0x8028`, PHY5
@@ -1200,10 +1205,10 @@ No device-unique identifiers or calibration data are recorded.
 ### 7.6 Scope limits
 
 These results cover the OptTech OTSFP-TX copper module at 1 Gbit/s and 100
-Mbit/s copper, including the negative control and throughput bench above.
-Fiber 1000BASE-X module validation, physical hotplug removal/reinsertion,
-RouterOS live FDT/QCOM-branch behavior, and detailed 100 Mbit/s transient
-register captures remain open (section 6.1).
+Mbit/s copper, including the negative control, throughput bench and physical
+hotplug recovery above. Fiber 1000BASE-X module validation, RouterOS live
+FDT/QCOM-branch behavior, and detailed 100 Mbit/s transient register captures
+remain open (section 6.1).
 
 ---
 
@@ -1270,8 +1275,8 @@ OpenWrt minimal copper link):**
    status, RouterOS QCOM PSGMII/calibration sequence, or module PHY config.
 4. Validate link down/up (`ip link`) toggles GPIO27 low/high and recovers;
    100 Mbit/s copper works via module negotiation while host reports
-   1 Gbps/full. Fiber 1000BASE-X module validation and physical hotplug
-   removal/reinsertion remain open (section 6.1).
+   1 Gbps/full. Physical hotplug removal/reinsertion was RAM-validated on
+   2026-12-24; fiber 1000BASE-X module validation remains open (section 6.1).
 
 ---
 
