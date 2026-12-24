@@ -34,8 +34,12 @@ a merged PR to `openwrt/openwrt` and a Table of Hardware page.
   `sfp1` links at 1 Gbps/full, bidirectional traffic passes with zero errors,
   forced 100 Mbit/s copper renegotiation still passes traffic with the host
   at 1 Gbps, and `sfp1` down/up toggles TX_DISABLE and recovers; the module
-  88E1111 stays unbound/default (`reg27=0x829c`). Fiber 1000BASE-X loopback
-  and physical hotplug validation remain pending
+  88E1111 stays unbound/default (`reg27=0x829c`). Negative control without
+  the SGMII patch still rejects the module as expected; SFP throughput
+  measured 756.9 Mbit/s push / 935.2 Mbit/s pull single-stream and ~919
+  Mbit/s both ways with 4 streams (C7 switch hairpin, OpenWrt endpoint;
+  iperf3 via C7 CPU endpoint 290/248 Mbit/s, C7-limited). Fiber 1000BASE-X
+  loopback and physical hotplug validation remain pending
   (`docs/sfp-openwrt-research.md`).
 - **Verdict: feasible, but not supported by OpenWrt upstream today.**
 

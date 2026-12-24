@@ -98,6 +98,28 @@ Setup: NetMetal ac², `OTSFP-TX` in the SFP cage, Archer C7 port 1 at
   SHA-256 `994d21296fbb44a8b7439350b6a059d9f26475ffc369f0fc764d289204ce6bda`;
   RAM boot re-confirmed `sfp1` 1 Gbps/full, `rx_los=0`, GPIO27 high, and
   bidirectional ping over the SFP cage before returning RouterOS.
+- Negative control with active-low DTS and **unmodified upstream `qca807x`
+  (no 713 SGMII patch)**: module rejected (`Incompatible SFP module
+  inserted`), SFP state `Module state: error`, `Main state: down`,
+  `tx_disable: 1`, GPIO27 low, `sfp1` `NO-CARRIER`, PHY4 `reg31=0x8500`,
+  module `reg27=0x829c`, ping fails. Confirms both the DTS polarity fix and
+  the SGMII acceptance change are required.
+- Throughput under the minimal clean-build image (10 s tests; C7 switch
+  port 1 and OpenWrt `sfp1` hardware counters verified payload traversal):
+  - OpenWrt L2 bridge path with Archer C7 CPU as `iperf3` endpoint
+    (`br-lan arp_ignore=1` so C7 WAN IP is only reachable through the SFP
+    path): devVM→C7 290 Mbit/s sender / 288 Mbit/s receiver; C7→devVM
+    248 Mbit/s. C7 MIPS CPU-limited (matches earlier ~213–294 Mbit/s C7
+    baseline), but confirms the path.
+  - Archer C7 switch hairpin (port 1 joined VLAN1) + OpenWrt `br-lan`
+    endpoint on 10.77.0.2 (ether1 detached, single bridge; static ARM TCP
+    throughput tool `tput`): single-stream push devVM→OpenWrt
+    756.9 Mbit/s, pull OpenWrt→devVM 935.2 Mbit/s; 4-stream aggregate
+    918.5 Mbit/s push and 919.5 Mbit/s pull; zero FCS/align/RX/TX error
+    counters.
+  - Note: creating a temporary second bridge (`br-sfp`) around `sfp1`
+    triggered a qca8k/DSA unicast-forwarding loss requiring a power cycle;
+    keep the single-bridge layout for ramps/tests.
 
 ## Requirement mapping
 
@@ -188,6 +210,12 @@ Setup: NetMetal ac², `OTSFP-TX` in the SFP cage, Archer C7 port 1 at
 - Manual PHY4 reg31 readback behavior (`0x0533` down, `0x0513` linked,
   `0x8500` write-back).
 - Upstream MMD7 `0x807e` bit 0 set is compatible with this copper module.
+- Negative control without the SGMII acceptance patch (active-low DTS only)
+  rejects the module and stays link-down.
+- Throughput via OpenWrt SFP path: single-stream 756.9/935.2 Mbit/s
+  (push/pull, C7 switch hairpin + OpenWrt endpoint) and 4-stream aggregate
+  ~919 Mbit/s both directions; iperf3 via C7 CPU endpoint 290/248 Mbit/s
+  (C7 CPU-limited); counters confirm SFP traversal.
 
 **Still deferred / remaining test plan:**
 

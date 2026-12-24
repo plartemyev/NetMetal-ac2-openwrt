@@ -195,13 +195,21 @@ errors, handles forced 100 Mbit/s copper negotiation with the host reporting
 1 Gbps/full, and recovers from `sfp1` down/up. The module 88E1111 remains
 unbound/default (`reg27=0x829c`). The minimal clean-room patch is
 `patches/openwrt-0002-ipq40xx-add-QCA8072-copper-SFP-support.patch`,
-documented in `docs/sfp-cleanroom-implementation.md`; fiber 1000BASE-X
-loopback and physical hotplug remain pending.
+documented in `docs/sfp-cleanroom-implementation.md`. Negative control with
+active-low DTS but unmodified upstream `qca807x` still rejects the module
+(`Incompatible SFP module inserted`, SFP state error/down, `tx_disable:1`,
+`sfp1` no-carrier). Throughput under OpenWrt was measured with SFP hardware
+counters verified: `iperf3` via C7 CPU endpoint 290 Mbit/s (devVM→C7) /
+248 Mbit/s (C7→devVM) limited by C7 MIPS CPU; with C7 switch hairpin and
+OpenWrt endpoint single-stream 756.9 Mbit/s push / 935.2 Mbit/s pull and
+4-stream aggregate ~919 Mbit/s both directions. Fiber 1000BASE-X loopback
+and physical hotplug remain pending.
 
 ## Further diagnostics / next steps
 
-Copper operation is now RAM-validated as above. Remaining SFP work is fiber
-1000BASE-X loopback validation, physical hotplug, and `iperf3` throughput.
+Copper operation is now RAM-validated and throughput-benchmarked as above.
+Remaining SFP work is fiber 1000BASE-X loopback validation and physical
+hotplug.
 
 1. **Resolve the 100 Mbit/s discrepancy:** determine how RouterOS makes the
    module operate at 100 Mbit/s. OpenWrt hardware testing confirmed the

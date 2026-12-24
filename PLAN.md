@@ -319,7 +319,13 @@ metadata is correct.
       RAM-validated on the clean build: `sfp1` 1 Gbps/full with bidirectional
       traffic and zero errors, forced 100 Mbit/s copper traffic while host
       reports 1 Gbps/full, and `sfp1` down/up recovery; module 88E1111 stays
-      unbound/default. `iperf3` and physical hotplug remain to be measured.
+      unbound/default. Negative control without the SGMII patch rejects the
+      module as expected. Throughput under OpenWrt: `iperf3` via Archer C7
+      CPU endpoint 290 Mbit/s (devVM→C7) / 248 Mbit/s (C7→devVM),
+      C7-limited; with C7 switch hairpin and OpenWrt endpoint single-stream
+      756.9 Mbit/s push / 935.2 Mbit/s pull and 4-stream aggregate ~919
+      Mbit/s both directions (SFP counters verified). Physical hotplug
+      remains to be measured.
 - [ ] Fiber-mode validation with the 1000BASE-X module + optical loopback:
       link up (disable 1000BASE-X autoneg if the loopback link stalls),
       DDMI via `ethtool -m`, LOS toggles when the loopback is pulled,
@@ -618,3 +624,4 @@ eSIM:
 | 2026-12-24 | Hardware test: RouterOS linked the copper SFP at 100 Mbit/s when Archer WAN PHY was forced to 100BASE-TX and passed ARP; OpenWrt test image accepted the SGMII-selected module but `sfp1` stayed no-carrier. Module contains unbound Marvell 88E1111 (`0x01410cc2`); manual register matrices failed. QCA package mode 4 broke `ether1`; a runtime PSGMII control-PHY reset dropped management and required a power cycle. Netboot server stopped before recovery so NAND RouterOS boots next. |
 | 2026-12-24 | Offline isolated RE of RouterOS 7.25.2 modules produced `docs/sfp-routeros-behavior-spec.md`: RouterOS never accesses the module 88E1111; it full-writes QCA8072 PHY4 reg `0x1f` to `0x0503`, never sets MMD7 `0x807e`, uses EEPROM-based copper/100FX classification, and has a conditional QCOM package/PSGMII calibration path whose live branch remains open. Fresh clean-room implementation session produced `patches/openwrt-0002-ipq40xx-add-QCA8072-copper-SFP-support.patch` and `docs/sfp-cleanroom-implementation.md`; checkpatch and ARM compile pass, hardware RAM test pending. |
 | 2026-12-24 | Hardware RAM validation found OpenWrt's remaining blocker: cage TX_DISABLE on GPIO27 is physically active-low, so `GPIO_ACTIVE_HIGH` held the module TX disabled. DTS changed to `GPIO_ACTIVE_LOW` in the board patch; clean-room kernel patch trimmed to the minimal `case PHY_INTERFACE_MODE_SGMII:` in `qca807x_sfp_insert()`. Clean full rebuild validated: `sfp1` links 1 Gbps/full, bidirectional ping and counters clean, forced 100 Mbit/s copper traffic passes with host at 1 Gbps/full, `sfp1` down/up toggles GPIO27 and recovers; RouterOS restored; fiber loopback/hotplug still pending. |
+| 2026-12-24 | Negative control (active-low DTS, unmodified upstream `qca807x`) rejects the OTSFP-TX (`Incompatible SFP module inserted`, SFP state error, `tx_disable:1`, `sfp1` no-carrier, PHY4 reg31=`0x8500`). Throughput bench on minimal image: `iperf3` via C7 CPU endpoint 290/248 Mbit/s (C7-limited); C7 switch hairpin + OpenWrt endpoint single-stream 756.9 Mbit/s push / 935.2 Mbit/s pull, 4-stream aggregate ~919 Mbit/s both directions, zero error counters (C7 port1 and OpenWrt SFP counters verified). Temporary second DSA bridge `br-sfp` caused unicast forwarding loss and required a power cycle; router restored to RouterOS, C7 config restored. |
