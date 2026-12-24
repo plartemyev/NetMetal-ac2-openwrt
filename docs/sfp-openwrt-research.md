@@ -1,12 +1,22 @@
 # SFP copper-module bring-up research (OpenWrt)
 
-Hardware RAM-boot test completed 2026-12-24. The simple `qca807x`
+> **Status (2026-12-24, later hardware validation):** copper bring-up is
+> resolved — the earlier no-link was caused by active-high `tx-disable-gpios`
+> holding the module transmitter disabled, plus `qca807x_sfp_insert()`
+> rejecting the SGMII-selected 1000BASE-T module. With `GPIO_ACTIVE_LOW` and a
+> one-case SGMII acceptance patch the stock driver links at 1 Gbps/full and
+> passes traffic; see the clean-room section below and
+> `docs/sfp-cleanroom-implementation.md` for the final validation and
+> throughput results. The sections below retain the earlier investigation
+> history.
+
+Early hardware RAM-boot test completed 2026-12-24. The simple `qca807x`
 SGMII-selected-copper-module fallback accepts the module and configures the
-combo PHY for fiber, but does **not** establish a link. The earlier assumption
-that this module can only operate at 1000 Mbit/s on this host path is also not
-confirmed: under RouterOS the same module linked and passed ARP with the Archer
-WAN port forced to 100 Mbit/s. Baseline RouterOS behaviour is in
-`docs/sfp-routeros-diagnostics.md`.
+combo PHY for fiber, but did **not** establish a link at that stage. The
+earlier assumption that this module can only operate at 1000 Mbit/s on this
+host path is also not confirmed: under RouterOS the same module linked and
+passed ARP with the Archer WAN port forced to 100 Mbit/s. Baseline RouterOS
+behaviour is in `docs/sfp-routeros-diagnostics.md`.
 
 ## Problem
 

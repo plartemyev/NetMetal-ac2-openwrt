@@ -87,11 +87,19 @@ The port keeps reverse engineering and implementation separated:
      and `docs/sfp-cleanroom-implementation.md`; board patch updated with the
      hardware-verified active-low `tx-disable-gpios`.
    - Validation: inner and outer patches pass `checkpatch.pl --strict
-     --no-tree --no-signoff`; clean full snapshot build succeeded and RAM
-     boot on 2026-12-24 validated 1 Gbps/full SFP link, bidirectional traffic
+     --no-tree --no-signoff`; clean full snapshot build succeeded. RAM boot
+     on 2026-12-24 validated 1 Gbps/full SFP link, bidirectional traffic
      with zero errors, forced 100 Mbit/s copper traffic, and `sfp1` down/up
-     recovery. Router returned to RouterOS with no flash writes; fiber
-     1000BASE-X loopback and physical hotplug remain pending.
+     recovery. Negative control without the SGMII acceptance patch rejected
+     the module (`Incompatible SFP module inserted`, SFP state error,
+     `tx_disable:1`, no carrier). Throughput under OpenWrt: `iperf3` via C7
+     CPU endpoint 290/248 Mbit/s (C7-limited); C7 switch hairpin + OpenWrt
+     endpoint single-stream 756.9 Mbit/s push / 935.2 Mbit/s pull and
+     4-stream aggregate ~919 Mbit/s both ways, zero error counters (SFP
+     counters verified). Creating a temporary second DSA bridge (`br-sfp`)
+     caused unicast forwarding loss and required a power cycle; keep a
+     single-bridge layout. Router returned to RouterOS with no flash writes;
+     fiber 1000BASE-X loopback and physical hotplug remain pending.
 
 ## Current clean-room deliverables
 
@@ -108,13 +116,14 @@ The port keeps reverse engineering and implementation separated:
 - `patches/openwrt-0002-ipq40xx-add-QCA8072-copper-SFP-support.patch` —
   clean-room copper-SFP kernel patch (minimal `qca807x` SGMII acceptance;
   clean-build RAM-validated 1 Gbps copper link/traffic, 100 Mbit/s copper,
-  down/up recovery).
+  down/up recovery, negative control, and ~919 Mbit/s aggregate throughput).
 
 ## Hardware verification still required
 
 RAM bring-up validated the probing/control baseline (including LTE modem
 enumeration and MBIM caps) and copper SFP operation (1 Gbps/full, traffic,
-forced 100 Mbit/s copper, down/up recovery). Physical UART console pinout,
+forced 100 Mbit/s copper, down/up recovery, negative control without SGMII
+acceptance, and ~919 Mbit/s aggregate throughput bench). Physical UART console pinout,
 LED-to-label mapping, reset button/failsafe behaviour, USB-A device
 enumeration, SFP fiber 1000BASE-X loopback, physical SFP hotplug, LTE
 data/eSIM, sysupgrade and flash boot/cold-boot testing remain for the next

@@ -344,11 +344,12 @@ metadata is correct.
 Acceptance: all blocks present; no panics; Ethernet, Wi-Fi and modem work in
 RAM. 2026-12-22 RAM bring-up: probing/control baseline passes; Ethernet link
 and ping pass, both Wi-Fi radios load per-board BDFs (AP/association testing
-still pending), modem enumerates and answers AT/MBIM control; no new kernel
-patches. RouterOS baseline confirms the copper SFP module works at 1 Gbps
-(`docs/sfp-routeros-diagnostics.md`); the copper SFP was later RAM-validated
-with the minimal polarity + SGMII-acceptance fix (above), and fiber loopback
-remains pending.
+still pending), modem enumerates and answers AT/MBIM control; base board
+bring-up needed no new kernel patches. RouterOS baseline confirms the copper
+SFP module works at 1 Gbps (`docs/sfp-routeros-diagnostics.md`); the copper
+SFP was later RAM-validated with the minimal polarity + SGMII-acceptance fix
+(above; one separate upstreamable `qca807x` kernel patch,
+`patches/openwrt-0002-...`), and fiber loopback remains pending.
 
 ### Phase 5 — Flash and validate
 
@@ -572,8 +573,10 @@ eSIM:
   (`docs/sfp-routeros-behavior-spec.md`,
   `docs/sfp-cleanroom-implementation.md`); the earlier OpenWrt no-link was
   caused by active-high `tx-disable-gpios` holding the module transmitter
-  disabled. RouterOS live FDT/QCOM-branch details and iperf3 throughput
-  remain open; module 88E1111 is intentionally left unbound/default.
+  disabled. OpenWrt SFP throughput is measured (single-stream 756.9/935.2
+  Mbit/s push/pull; 4-stream ~919 Mbit/s each way; iperf3 via C7 CPU endpoint
+  290/248 Mbit/s, C7-limited). RouterOS live FDT/QCOM-branch details remain
+  open; module 88E1111 is intentionally left unbound/default.
 - LTE data session, APN/PIN handling and throughput; EP06 `03A08` eSIM
   behaviour with a physical eUICC; is `04A22+` mandatory?
 - Flash install, 10 cold boots, sysupgrade/failsafe, Netinstall recovery.

@@ -218,3 +218,18 @@ OpenWrt.
   match the EEPROM above, link should negotiate 1 Gbps full duplex, RX/TX
   counters should move with zero FCS/align errors, and `sfp-rx-loss` should
   clear when the copper link partner is up.
+
+## OpenWrt copper-SFP validation cross-reference (2026-12-24)
+
+The same OptTech OTSFP-TX module was later validated under OpenWrt 6.18.68
+RAM boots: `tx-disable-gpios` must be `GPIO_ACTIVE_LOW` on GPIO27 and
+`qca807x_sfp_insert()` must accept `PHY_INTERFACE_MODE_SGMII`; stock in-tree
+QCA8072/SFP handling then links at 1 Gbps/full. Negative control without the
+SGMII acceptance patch rejects the module as expected. Throughput under
+OpenWrt: `iperf3` via Archer C7 CPU endpoint 290 Mbit/s (devVM→C7) /
+248 Mbit/s (C7→devVM), C7 CPU-limited; with C7 switch hairpin and OpenWrt
+endpoint single-stream 756.9 Mbit/s push / 935.2 Mbit/s pull and 4-stream
+aggregate ~919 Mbit/s both directions, zero error counters. See
+`docs/sfp-routeros-behavior-spec.md`,
+`docs/sfp-cleanroom-implementation.md` and the patches under `patches/` for
+details; fiber 1000BASE-X loopback and physical hotplug remain pending.

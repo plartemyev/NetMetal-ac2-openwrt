@@ -9,8 +9,11 @@ the hardware evidence and remaining test items.
 Clean-room boundary used: only the behaviour spec, the hardware spec, the
 OpenWrt snapshot source tree, and the board-support patch were consulted.
 No vendor binaries/source, raw reverse-engineering notes or captures were
-used. No hardware, network, router, image build, commit or push was
-performed while producing these files.
+used. The clean-room implementation session itself performed no hardware,
+network, router, image build, commit or push operations; hardware RAM
+validation, negative-control testing, throughput benchmarking and image
+building were performed in the main integration session and are recorded
+below.
 
 ## Deliverables
 

@@ -160,10 +160,15 @@ disabled. Setting `tx-disable-gpios` to `GPIO_ACTIVE_LOW` and accepting
 `PHY_INTERFACE_MODE_SGMII` in `qca807x_sfp_insert()` makes the stock in-tree
 driver link `sfp1` at 1 Gbps/full and pass bidirectional traffic with zero
 errors; forced 100 Mbit/s copper also passes via module-side negotiation
-while the host stays at 1 Gbps/full. The module 88E1111 remains unbound and
-at its power-on `reg27=0x829c`; extra RouterOS register/EEPROM/EEE/QCOM
-sequences are not required for this copper link. `docs/sfp-routeros-behavior-spec.md`
-and `docs/sfp-cleanroom-implementation.md` record the details; a 1000BASE-X
+while the host stays at 1 Gbps/full. SFP throughput measured under OpenWrt
+reaches 756.9 Mbit/s push / 935.2 Mbit/s pull single-stream and ~919 Mbit/s
+aggregate with 4 streams (C7 switch hairpin + OpenWrt endpoint; `iperf3` via
+C7 CPU endpoint is C7-limited at 290/248 Mbit/s). The module 88E1111 remains
+unbound and at its power-on `reg27=0x829c`; negative control without the
+SGMII-acceptance patch still rejects the module; extra RouterOS
+register/EEPROM/EEE/QCOM sequences are not required for this copper link.
+`docs/sfp-routeros-behavior-spec.md` and
+`docs/sfp-cleanroom-implementation.md` record the details; a 1000BASE-X
 fiber module + optical loopback and physical hotplug removal/reinsertion are
 still required.
 

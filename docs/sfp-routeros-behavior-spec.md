@@ -1174,12 +1174,36 @@ No device-unique identifiers or calibration data are recorded.
   stays 1000BASE-X/1 Gbps, explaining RouterOS's forced 1 Gbps reporting;
   remaining measurement details are open (section 6.1 item 4).
 
-### 7.5 Scope limits
+### 7.5 Negative control and throughput (2026-12-24 follow-up)
+
+- **Negative control:** with DTS `tx-disable-gpios = GPIO_ACTIVE_LOW` but
+  unmodified upstream `qca807x` (no SGMII acceptance patch), the OTSFP-TX is
+  rejected (`Incompatible SFP module inserted`), SFP state is `Module state:
+  error` / `Main state: down` / `tx_disable: 1`, GPIO27 is driven low,
+  `sfp1` stays `NO-CARRIER`, PHY4 `reg31=0x8500`, module `reg27=0x829c`, and
+  ping fails. This confirms both the active-low DTS fix and the SGMII
+  acceptance change are required.
+- **Throughput on the minimal working image** (10 s tests; C7 switch port 1
+  and OpenWrt `sfp1` hardware counters verified payload traversal):
+  - `iperf3` via OpenWrt L2 bridge with Archer C7 CPU endpoint (with C7
+    `br-lan arp_ignore=1` so its WAN IP is reachable only via SFP):
+    devVM→C7 290 Mbit/s sender / 288 Mbit/s receiver; C7→devVM 248 Mbit/s;
+    C7 MIPS CPU-limited.
+  - Archer C7 switch hairpin (port 1 joined VLAN1) + OpenWrt `br-lan`
+    endpoint (ether1 detached, single bridge; static ARM TCP throughput
+    tool): single-stream 756.9 Mbit/s push / 935.2 Mbit/s pull; 4-stream
+    aggregate 918.5 Mbit/s push / 919.5 Mbit/s pull; zero error counters.
+- A temporary second bridge (`br-sfp`) around `sfp1` caused qca8k/DSA
+  unicast forwarding loss and required a power cycle; keep a single-bridge
+  layout for RAM SFP tests.
+
+### 7.6 Scope limits
 
 These results cover the OptTech OTSFP-TX copper module at 1 Gbit/s and 100
-Mbit/s copper. Fiber 1000BASE-X module validation, physical hotplug
-removal/reinsertion, RouterOS live FDT/QCOM-branch behavior, and detailed
-100 Mbit/s transient register captures remain open (section 6.1).
+Mbit/s copper, including the negative control and throughput bench above.
+Fiber 1000BASE-X module validation, physical hotplug removal/reinsertion,
+RouterOS live FDT/QCOM-branch behavior, and detailed 100 Mbit/s transient
+register captures remain open (section 6.1).
 
 ---
 
