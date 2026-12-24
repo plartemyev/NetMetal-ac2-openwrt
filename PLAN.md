@@ -405,11 +405,17 @@ any modem firmware upgrade are downstream extras and can follow the PR.
       (`option.c` carries a `QUECTEL_PRODUCT_EP06` entry for `2C7C:0306`);
       verified ttyUSB0–3 with AT on ttyUSB2. Fallback: `usbserial` `new_id`
       with the VID:PID.
-- [ ] Configure the APN, IPv4/IPv6, roaming and band policy; test throughput.
-      MBIM IPv4 data with the APN/auth from the RouterOS backup is
-      RAM-validated (2026-12-24); IPv6, roaming/band policy and throughput
-      remain pending. Note EP06 may be left at `AT+CFUN=0` after RouterOS
-      boot and needs `AT+CFUN=1` before MBIM registration.
+- [x] Configure the APN, IPv4/IPv6, roaming and band policy; test throughput.
+      RAM-validated (2026-12-24): APN `internet.yota` IPv4 data, APN/PIN
+      handling, roaming policy, band masks and cell locks; the PDN is
+      IPv4-only (`ipv4v6` negotiates IPv4, `ipv6` fails the bearer) and no
+      roaming network or usable alternate cell exists locally (only B1
+      EARFCN 200 PCI 58 campable). Throughput ~7–21 Mbit/s DL / ~3–5 Mbit/s
+      UL on the weak B1 cell, similar to RouterOS. miniPCIe GPIO51/49
+      power-cycle/reset validated; the EP06 returns at `AT+CFUN=0` (also
+      after RouterOS), so OpenWrt needs an automatic `AT+CFUN=1` trigger
+      before MBIM registration (tested hotplug helper; not yet in board
+      patch). Details in `docs/lte-ram-validation.md`.
 - [ ] eSIM: use a physical eUICC card (the board has no onboard eSIM and no
       `sim-slot=esim`). Install `lpac` (2.3.0 in 25.12) and use the AT backend
       on the modem AT port; provision with ether1 as the internet path.
@@ -562,11 +568,12 @@ eSIM:
 | Thermal | 1 h load | No throttling/oops |
 
 RAM bench status (2026-12-24): Ethernet, copper SFP + physical hotplug,
-USB-A mass storage, all 8 LEDs and LTE MBIM IPv4 data connectivity were
-exercised; both Wi-Fi bands associated and passed traffic with a phone client
-(laptop retest pending). Boot/cold-boots, failsafe, sysupgrade, reset button,
-physical UART, fiber 1000BASE-X loopback, eSIM, miniPCIe power-cycle and
-thermal tests remain.
+USB-A mass storage, all 8 LEDs, LTE MBIM IPv4 data/APN/policy/throughput,
+miniPCIe power-cycle and 1 h thermal/load were exercised; both Wi-Fi bands
+associated and passed traffic with a phone client (laptop retest pending).
+Boot/cold-boots, failsafe, sysupgrade, reset button, physical UART, fiber
+1000BASE-X loopback, IPv6/roaming attach (not available locally) and eSIM
+tests remain; see `docs/lte-ram-validation.md`.
 
 ## 10. Risks and mitigations
 
@@ -621,10 +628,13 @@ thermal tests remain.
   transitions, EEPROM re-read, link/traffic/counter recovery). RouterOS live
   FDT/QCOM-branch details remain open; module 88E1111 is intentionally left
   unbound/default.
-- LTE MBIM IPv4 data connectivity is RAM-validated (APN/auth from RouterOS
-  backup; required `AT+CFUN=1` after RouterOS left the EP06 at CFUN=0).
-  IPv6/roaming/band policy, throughput, APN/PIN handling and EP06 `03A08`
-  eSIM behaviour with a physical eUICC remain open; is `04A22+` mandatory?
+- LTE MBIM IPv4 data, APN/PIN handling, band/cell-lock policy, roaming
+  policy and throughput are RAM-validated (2026-12-24); the home PDN is
+  IPv4-only and only one B1 cell is campable locally, so IPv6/roaming
+  attach/CA and EP06 `03A08` eSIM behaviour with a physical eUICC remain
+  open (is `04A22+` mandatory?). The EP06 returns at `AT+CFUN=0` after
+  boot/reset/power-cycle and needs an automatic `AT+CFUN=1` trigger in the
+  image (`docs/lte-ram-validation.md`).
 - Wi-Fi AP association is RAM-validated on both bands with a phone client
   (802.11n 1×1); laptop/2×2 throughput, 11ac 80 MHz, DFS and WPA3 validation
   remain open.
@@ -679,6 +689,7 @@ thermal tests remain.
 | 2026-12-24 | Hardware RAM validation found OpenWrt's remaining blocker: cage TX_DISABLE on GPIO27 is physically active-low, so `GPIO_ACTIVE_HIGH` held the module TX disabled. DTS changed to `GPIO_ACTIVE_LOW` in the board patch; clean-room kernel patch trimmed to the minimal `case PHY_INTERFACE_MODE_SGMII:` in `qca807x_sfp_insert()`. Clean full rebuild validated: `sfp1` links 1 Gbps/full, bidirectional ping and counters clean, forced 100 Mbit/s copper traffic passes with host at 1 Gbps/full, `sfp1` down/up toggles GPIO27 and recovers; RouterOS restored; fiber loopback/hotplug still pending. |
 | 2026-12-24 | Negative control (active-low DTS, unmodified upstream `qca807x`) rejects the OTSFP-TX (`Incompatible SFP module inserted`, SFP state error, `tx_disable:1`, `sfp1` no-carrier, PHY4 reg31=`0x8500`). Throughput bench on minimal image: `iperf3` via C7 CPU endpoint 290/248 Mbit/s (C7-limited); C7 switch hairpin + OpenWrt endpoint single-stream 756.9 Mbit/s push / 935.2 Mbit/s pull, 4-stream aggregate ~919 Mbit/s both directions, zero error counters (C7 port1 and OpenWrt SFP counters verified). Temporary second DSA bridge `br-sfp` caused unicast forwarding loss and required a power cycle; router restored to RouterOS, C7 config restored. |
 | 2026-12-24 | Expanded RAM validation bench on private test overlay/initramfs (WPA2 APs on both radios, static management LAN with DHCP off, MBIM LTE profile from backup, `ethtool`/`iperf3`/`tcpdump`, USB-storage modules). Results: Ether1 iperf3 single-stream 669/940 Mbit/s (devVM→OpenWrt/reverse, 90 retrans ingress) and 4-stream 596/940 Mbit/s, zero errors; EP06 left at `AT+CFUN=0` after RouterOS boot, `AT+CFUN=1` enabled MBIM IPv4 data (default route, DNS, HTTP/HTTPS 204); Wi-Fi 5 GHz ~88–117 Mbit/s both ways and 2.4 GHz ~43–54/10 Mbit/s with a 802.11n 1×1 phone client (laptop retest pending); USB-A mass-storage mount/write passed; all 8 LEDs toggled and panel mapping confirmed (POWER, SFP, ETH, SIGNAL1–5); SFP copper physical hotplug recovered cleanly after multiple removals/reinsertions. Build note: stale unpatched kernel build dir from the negative control had to be forced to apply patch 713. No flash writes; RouterOS and C7 restored. |
+| 2026-12-24 | LTE/miniPCIe/thermal RAM validation on private test DTB (no flash writes, C7 VRRP backup held LAN): EP06-E MBIM IPv4 works with `internet.yota`; APN/PIN handling, roaming policy, band masks and cell locks tested (network accepts wrong APN, `mbim.sh` requires non-empty APN, home PDN is IPv4-only, only B1 EARFCN 200 PCI 58 campable); throughput 7–21 Mbit/s DL / 3–5 Mbit/s UL on the weak B1 cell, similar to RouterOS; GPIO51 power-cycle and GPIO49 reset drop/re-enumerate USB in ~7 s, modem returns at `AT+CFUN=0` and needs automatic `AT+CFUN=1`; 1 h 4-core load + LTE ping/HTTP stable (load ~4.1, ath10k temps max 35/32 °C, no throttle/oops, 3622/3622 pings, 12/12 HTTP 204). Details in `docs/lte-ram-validation.md`; RouterOS restored, C7 back to BACKUP. |
 
 ## 15. Copper-SFP kernel upstreaming and local-carry plan
 
@@ -730,9 +741,11 @@ for own images until the change reaches OpenWrt's kernel.
 - [ ] Finish the board validation items that are actual acceptance blockers:
       flash boot + 10 cold boots, sysupgrade/failsafe, Netinstall recovery,
       fiber 1000BASE-X loopback, reset button/physical UART, laptop Wi-Fi
-      retest (2×2/11ac/DFS/WPA3), LTE IPv6/roaming/throughput and eSIM as
-      applicable (RAM bench already covered Ether1, copper SFP + hotplug,
-      both-band WPA2 AP association, MBIM IPv4 data, USB-A and LED mapping).
+      retest (2×2/11ac/DFS/WPA3) and eSIM as applicable (RAM bench already
+      covered Ether1, copper SFP + hotplug, both-band WPA2 AP association,
+      MBIM IPv4/APN/band/policy/throughput, miniPCIe power-cycle and 1 h
+      thermal/load, USB-A and LED mapping; IPv6/roaming attach unavailable
+      locally).
 - [ ] Submit the board-support PR with DTS (including active-low
       `tx-disable-gpios`), image entry, board.d and caldata hotplug. Keep it
       free of copper-SFP kernel hacks; describe the copper-module limitation

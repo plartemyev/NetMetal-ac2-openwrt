@@ -57,8 +57,24 @@ a merged PR to `openwrt/openwrt` and a Table of Hardware page.
   and passed a write test; all eight LEDs were toggled and the front-panel
   mapping confirmed (POWER, SFP, ETH, SIGNAL1–5). Flash install, 10 cold
   boots, sysupgrade/failsafe, Netinstall recovery, reset button, physical
-  UART, fiber loopback, laptop Wi-Fi retest, LTE throughput and eSIM remain
+  UART, fiber loopback, laptop Wi-Fi retest and eSIM remain
   pending. No flash writes were performed; RouterOS was restored.
+- **LTE / miniPCIe / thermal RAM validation: complete for the installed
+  SIM/network** (2026-12-24, netbooted snapshot initramfs with a private
+  test-only DTB variant, no flash writes): EP06-E MBIM IPv4 data works with
+  APN `internet.yota`; APN/PIN handling, roaming policy, band masks and cell
+  locks were exercised. The home PDN is IPv4-only (`ipv4v6` negotiates IPv4
+  only, `ipv6` bearer fails), the SIM has no PIN and rejects enabling one,
+  and only the serving B1 EARFCN 200 PCI 58 cell is campable (B8/other B1
+  neighbours fail registration, B3 absent). Throughput on this weak B1 cell
+  is ~7–21 Mbit/s DL / ~3–5 Mbit/s UL with high run-to-run variance,
+  similar to RouterOS. miniPCIe power (GPIO51) and reset (GPIO49) paths were
+  hardware-validated via USB disconnect/re-enumeration in ~7 s; the modem
+  returns at `AT+CFUN=0` and needs an automatic `AT+CFUN=1` trigger. A 1 h
+  4-core load + LTE ping/HTTP test passed: load ~4.1, ath10k temps max
+  35/32 °C, no throttling/oops, 3622/3622 pings, 12/12 HTTP 204 checks
+  (`docs/lte-ram-validation.md`). eSIM and IPv6/roaming attach validation
+  remain pending; RouterOS was restored.
 - **Verdict: feasible, but not supported by OpenWrt upstream today.**
 
 OpenWrt has no NetMetal ac² board DTS or device entry. The work is a board
@@ -110,6 +126,7 @@ SIM data are deliberately omitted.
 | `docs/sfp-openwrt-research.md` | OpenWrt SFP copper bring-up research, options and test plan |
 | `docs/sfp-routeros-behavior-spec.md` | Offline RouterOS copper-SFP behavioral spec (clean-room RE output) |
 | `docs/sfp-cleanroom-implementation.md` | Clean-room copper-SFP implementation notes and hardware test plan |
+| `docs/lte-ram-validation.md` | LTE/APN/IPv6/roaming/band/cell-lock, miniPCIe power-cycle and 1 h thermal/load RAM validation |
 | `docs/clean-room.md` | Clean-room separation record and deliverables |
 | `patches/openwrt-0001-ipq40xx-add-support-for-MikroTik-NetMetal-ac2.patch` | Clean-room OpenWrt snapshot board-support patch |
 | `patches/openwrt-0002-ipq40xx-add-QCA8072-copper-SFP-support.patch` | Clean-room QCA8072 copper-SFP kernel patch (1 Gbps copper RAM-validated) |
