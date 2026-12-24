@@ -246,6 +246,10 @@ Setup: NetMetal ac², `OTSFP-TX` in the SFP cage, Archer C7 port 1 at
 
 ## Build/integration notes
 
+- Upstreaming, OpenWrt board-PR separation and local-carry strategy are
+  tracked in `PLAN.md` section 15 (Linux netdev submission first, board PR
+  independent, generic pending/backport patch for OpenWrt if needed, no
+  standalone kmod package for the built-in driver).
 - The outer patch `openwrt-0002-...` adds the inner kernel patch under
   `target/linux/ipq40xx/patches-6.18/` and applies cleanly to the clean
   snapshot plus updated board-support patch.

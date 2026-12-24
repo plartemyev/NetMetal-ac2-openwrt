@@ -25,8 +25,10 @@ Done when:
 - [ ] `sysupgrade` preserves configuration OpenWrt → OpenWrt; failsafe is
       reachable via the reset button.
 - [ ] No kernel oops/panics; the image fits the 16 MB flash with headroom.
-- [ ] Device support requires no new kernel patches (existing in-tree or
-      packaged drivers only).
+- [ ] Board support requires no new kernel patches (existing in-tree or
+      packaged drivers only). A generic `qca807x` copper-SFP quirk is a
+      separate Linux/driver workstream (section 15) and must not block board
+      acceptance.
 - [ ] Netinstall recovery to RouterOS is tested and documented.
 - [ ] PR to `openwrt/openwrt` submitted with evidence; review comments
       addressed; commit body documents install + return to stock.
@@ -628,3 +630,107 @@ eSIM:
 | 2026-12-24 | Offline isolated RE of RouterOS 7.25.2 modules produced `docs/sfp-routeros-behavior-spec.md`: RouterOS never accesses the module 88E1111; it full-writes QCA8072 PHY4 reg `0x1f` to `0x0503`, never sets MMD7 `0x807e`, uses EEPROM-based copper/100FX classification, and has a conditional QCOM package/PSGMII calibration path whose live branch remains open. Fresh clean-room implementation session produced `patches/openwrt-0002-ipq40xx-add-QCA8072-copper-SFP-support.patch` and `docs/sfp-cleanroom-implementation.md`; checkpatch and ARM compile pass, hardware RAM test pending. |
 | 2026-12-24 | Hardware RAM validation found OpenWrt's remaining blocker: cage TX_DISABLE on GPIO27 is physically active-low, so `GPIO_ACTIVE_HIGH` held the module TX disabled. DTS changed to `GPIO_ACTIVE_LOW` in the board patch; clean-room kernel patch trimmed to the minimal `case PHY_INTERFACE_MODE_SGMII:` in `qca807x_sfp_insert()`. Clean full rebuild validated: `sfp1` links 1 Gbps/full, bidirectional ping and counters clean, forced 100 Mbit/s copper traffic passes with host at 1 Gbps/full, `sfp1` down/up toggles GPIO27 and recovers; RouterOS restored; fiber loopback/hotplug still pending. |
 | 2026-12-24 | Negative control (active-low DTS, unmodified upstream `qca807x`) rejects the OTSFP-TX (`Incompatible SFP module inserted`, SFP state error, `tx_disable:1`, `sfp1` no-carrier, PHY4 reg31=`0x8500`). Throughput bench on minimal image: `iperf3` via C7 CPU endpoint 290/248 Mbit/s (C7-limited); C7 switch hairpin + OpenWrt endpoint single-stream 756.9 Mbit/s push / 935.2 Mbit/s pull, 4-stream aggregate ~919 Mbit/s both directions, zero error counters (C7 port1 and OpenWrt SFP counters verified). Temporary second DSA bridge `br-sfp` caused unicast forwarding loss and required a power cycle; router restored to RouterOS, C7 config restored. |
+
+## 15. Copper-SFP kernel upstreaming and local-carry plan
+
+Goal: upstream the board support independently of the copper SFP module, submit
+the generic `qca807x` behavior change to Linux, and keep a minimal local patch
+for own images until the change reaches OpenWrt's kernel.
+
+### 15.1 Decisions and boundaries
+
+- The board-specific fix `tx-disable-gpios = <&tlmm 27 GPIO_ACTIVE_LOW>` stays
+  in the board-support patch; it is verified hardware wiring, not a driver
+  quirk.
+- The `PHY_INTERFACE_MODE_SGMII` acceptance in `qca807x` is a generic Linux PHY
+  driver change, modeled on `at8031_sfp_insert()` in the same directory:
+  accept SGMII-selected modules with a warning (they only work if they fall
+  back to 1000BASE-X) and configure the PSGMII combo/fiber path.
+- The copper module is not a blocker for board acceptance; ether1, Wi-Fi, LTE
+  and the in-tree 1000BASE-X SFP path are independent. Board PR and Linux
+  driver patch are submitted in parallel.
+- Local use needs only a small kernel patch in a custom OpenWrt build; it does
+  **not** need a standalone kmod package (see 15.4).
+
+### 15.2 Workstream A — Linux kernel (netdev/net-next)
+
+- [ ] Rebase the minimal quirk against current `net-next`, not just the
+      OpenWrt 6.18 snapshot. Linux master has converted `qca807x` to the
+      `phy_port` API; `qca807x_sfp_insert()` is replaced by
+      `qca807x_attach_mii_port()` / `qca807x_configure_serdes()`. Add SGMII
+      acceptance/interface support in the combo MII port path with the same
+      PSGMII combo/fiber setup and an `at8031_sfp_insert()`-style warning.
+- [ ] Keep the change generic and minimal: no NetMetal-specific checks, no
+      DT binding changes, no module-name list; explain the QCA807x combo
+      SerDes constraint (1000BASE-X/100BASE-FX only) and the 1000BASE-T SFP
+      fallback behavior in the commit message.
+- [ ] Validate the rebased patch with the OptTech OTSFP-TX: 1 Gbps/full link,
+      bidirectional traffic, zero error counters, forced 100 Mbit/s copper,
+      and throughput counters; repeat the negative control without the patch.
+      Test a 1000BASE-X fiber module if available before submission.
+- [ ] Run `scripts/get_maintainer.pl
+      drivers/net/phy/qcom/qca807x.c`, prepare a `[PATCH net-next]` patch/cover
+      letter with hardware evidence, send to netdev, CC the PHY driver
+      maintainers/authors and relevant lists, and address review comments.
+- [ ] Record the upstream commit hash after merge. Prepare the OpenWrt
+      backport/pending patch from that commit (or keep a `Link:` to the
+      submitted patch until then).
+
+### 15.3 Workstream B — OpenWrt board support
+
+- [ ] Finish the board validation items that are actual acceptance blockers:
+      flash boot + 10 cold boots, sysupgrade/failsafe, Netinstall recovery,
+      fiber 1000BASE-X loopback, LEDs/button/UART/USB-A, Wi-Fi AP tests, LTE
+      data/eSIM as applicable.
+- [ ] Submit the board-support PR with DTS (including active-low
+      `tx-disable-gpios`), image entry, board.d and caldata hotplug. Keep it
+      free of copper-SFP kernel hacks; describe the copper-module limitation
+      and reference the upstream Linux patch.
+- [ ] If copper SFP support is desired in OpenWrt images before the upstream
+      kernel change lands, add a separate generic kernel commit/PR under
+      `target/linux/generic/pending-6.18/` (or `backport-6.18/` once merged)
+      with `Link:`/`Signed-off-by` provenance. Do not leave it as an
+      `ipq40xx`-specific patch in the board PR. Drop/replace it when the
+      kernel bump includes the upstream commit.
+- [ ] Document the SFP status honestly in the PR and wiki: in-tree 1000BASE-X
+      fiber path; 1000BASE-T copper module verified with the minimal
+      `qca807x` patch; no board-specific SGMII hack.
+
+### 15.4 Workstream C — Local builds while upstream catches up
+
+- [ ] Keep `patches/openwrt-0002-ipq40xx-add-QCA8072-copper-SFP-support.patch`
+      in this repo (the inner kernel patch is the single minimal `qca807x`
+      change) and build local images with it; no flash install until the
+      Phase 5 criteria are met.
+- [ ] Do not turn it into a standalone OpenWrt kmod package for stock images:
+      `qca807x` is built-in (`CONFIG_QCA807X_PHY=y` in
+      `target/linux/ipq40xx/config-6.18`) and there is no
+      `kmod-phy-qca807x` package, so a userspace/kmod package cannot replace
+      it. If a packaged module is ever required for a custom build, it needs a
+      custom target config with `CONFIG_QCA807X_PHY=m` plus a
+      `KernelPackage/phy-qca807x` definition (patterned after
+      `phy-at803x`), autoload/probe testing, and exact kernel ABI matching; this
+      is optional and not recommended for the one-line quirk.
+- [ ] Once the Linux patch is merged and an OpenWrt snapshot/stable bump
+      contains it, remove the local patch and rebuild/revalidate.
+
+### 15.5 Acceptance criteria
+
+- Linux `qca807x` patch is submitted to netdev, reviewed, and merged (or
+  clearly tracked as under review with a `Link:`).
+- OpenWrt board-support PR does not depend on the copper SFP quirk and can
+  merge with the active-low DTS fix and documented SFP limitation.
+- If carried in OpenWrt, the `qca807x` change is a generic pending/backport
+  patch with upstream provenance, not an ipq40xx-only patch.
+- Local images remain buildable with the minimal patch until the upstream
+  change lands; no flash write is performed before Phase 5/8 gates.
+
+### 15.6 Risks and mitigations
+
+| Risk | Mitigation |
+| --- | --- |
+| Linux master API churn (`phy_port` vs `sfp_insert`) | Rebase on current `net-next`; validate on a fresh tree; keep the 6.18 patch only for local OpenWrt builds. |
+| Reviewer wants narrower acceptance or a module quirk | Point to `at8031_sfp_insert()` precedent, keep the warning clear, explain tested module fallback and SGMII-only failure mode; test a second module if available. |
+| Fiber path not validated yet | Complete 1000BASE-X optical-loopback test before board PR; copper quirk is independent of fiber path. |
+| OpenWrt reviewers require no pending kernel patch | Submit board PR first without the quirk; land kernel patch upstream and backport it separately; state the limitation in PR/wiki. |
+| Local packaged-kmod request | Keep custom image patch workflow; only create a custom `=m` KernelPackage if a real distribution requirement appears (not needed for stock/upstream). |
