@@ -798,3 +798,97 @@ for own images until the change reaches OpenWrt's kernel.
 | Fiber path not validated yet | Complete 1000BASE-X optical-loopback test before board PR; copper quirk is independent of fiber path. |
 | OpenWrt reviewers require no pending kernel patch | Submit board PR first without the quirk; land kernel patch upstream and backport it separately; state the limitation in PR/wiki. |
 | Local packaged-kmod request | Keep custom image patch workflow; only create a custom `=m` KernelPackage if a real distribution requirement appears (not needed for stock/upstream). |
+
+## 16. rb-spi-ts sensor driver plan
+
+Goal: expose the board SPI temperature/voltage sensor (currently kept
+deselected by the GPIO45 `spi-ts-cs` hog) as a clean-room, upstreamable hwmon
+driver without mixing it into the board-support PR.
+
+Current facts:
+
+- Real `dtb_config` has `spi-ts@1` on `spi@78b5000`: compatible `rb-spi-ts`,
+  `reg = <1>`, `spi-max-frequency = <1000000>`, CS1 on GPIO45
+  (`qcom,gpio-cs1 = <&tlmm 45 1>`); RouterOS `/system health` reports ~49.6 V
+  / ~14-17 °C.
+- RouterOS carries `ts.ko` with `rb-spi-ts`/`rb2011-spi-ts` hwmon attributes
+  (`temp1_input`, `in1_input`, `in2_input`) plus touchscreen/LCD/misc code;
+  the 5.6.3 GPL disclosure has DTS references but not the `ts` driver source.
+- Mainline `ads7846` already has hwmon temperature/voltage support (ADS7846/
+  TSC2046/ZT2046Q-class devices), but expects a touchscreen IRQ and regulator;
+  check whether the NetMetal sensor is protocol-compatible before writing a
+  new driver.
+
+Decisions and boundaries:
+
+- **Separate kernel patch, not part of the board-support patch and not a
+  custom kmod package.** Driver/binding live in a separate Linux hwmon/DT
+  series; local OpenWrt carrying is a separate patch with an inner generic
+  kernel patch.
+- Clean-room only: produce a sanitized behavioral spec first; do not copy
+  vendor `ts.ko` code. Implement hwmon only; do not port RouterOS touchscreen,
+  LCD or misc `/dev/ts` behaviour.
+- Keep the GPIO45 hog and omit `spi-ts@1` from the board DTS until the driver
+  and CS1 handling are carried and RAM-tested; then add the node, add GPIO45
+  as CS1 and remove the hog in a focused change.
+
+### 16.1 Workstream A — clean-room protocol specification
+
+- [ ] Determine whether the sensor is ADS7846/TSC2046-compatible (datasheet
+      and non-destructive SPI capture/black-box probing); document SPI mode,
+      framing, command bytes, sample width, channel mapping and voltage/
+      temperature scaling.
+- [ ] Produce `docs/rb-spi-ts-behavior-spec.md` (sanitized, confidence
+      labels, CS1 polarity/timing and shared-bus constraints) without copying
+      vendor code or device-unique data.
+- [ ] Decide reuse path: extend/quirk in-tree `ads7846` for hwmon-only use,
+      or add a dedicated minimal hwmon driver.
+
+### 16.2 Workstream B — Linux kernel upstreaming
+
+- [ ] Implement a minimal hwmon driver (temperature + two voltage channels)
+      with DT binding using `mikrotik,rb-spi-ts` and legacy match strings
+      `rb-spi-ts`/`rb2011-spi-ts`; verify `checkpatch.pl`, `dtbs_check` and a
+      clean build.
+- [ ] RAM-validate with the board DTS node + CS1 entry: readings match
+      RouterOS health (~49-50 V, ~14-17 °C at ambient), no SPI errors, and
+      flash MTD reads/hashes remain intact (shared SPI bus); repeat without
+      the driver/CS node as negative control.
+- [ ] Submit the driver + binding series to the hwmon/SPI/DT maintainers
+      (`[PATCH]`/cover letter with hardware evidence); address review comments
+      and record the upstream `Link:`/commit.
+
+### 16.3 Workstream C — OpenWrt carry and board integration
+
+- [ ] Add a separate `patches/openwrt-0003-...` carry patch containing the
+      driver/binding (or `ads7846` hwmon-only quirk) under
+      `target/linux/generic/pending-6.18/` (or `backport-6.18/` once merged),
+      with `CONFIG_SENSORS_RB_SPI_TS=y` in `target/linux/ipq40xx/config-6.18`
+      (or the appropriate in-tree `ads7846` config); do not add a custom
+      `kmod-*` package.
+- [ ] Update the board DTS only with the driver carried: add `spi-ts@1`
+      (`reg = <1>`, 1 MHz), add GPIO45 as CS1 in the SPI controller's CS
+      mapping and remove the GPIO45 hog; keep all other board DTS changes in
+      `patches/openwrt-0001-...`.
+- [ ] Validate on netbooted RAM: hwmon readings, flash read/write-safety
+      checks, reboot/netboot recovery, no probe errors; keep no flash writes
+      until Phase 5/8 gates.
+- [ ] If the sensor is optional and the driver is not yet accepted, submit
+      the board PR with the GPIO45 hog/no sensor node and add the DTS change
+      later with the upstream driver; document sensor status in PR/wiki.
+
+### 16.4 Acceptance criteria and risks
+
+Acceptance: sanitized behavioral spec exists; hwmon temperature and voltage
+readings work on the target without disturbing SPI flash; the Linux
+driver/binding is submitted upstream (or clearly tracked with `Link:`); the
+OpenWrt carry is a separate patch and the board-support PR remains
+independently reviewable; no custom kmod package is required.
+
+| Risk | Mitigation |
+| --- | --- |
+| Protocol is proprietary/undocumented | Decide by clean-room capture; if ADS7846-compatible reuse/extend `ads7846`, otherwise keep a small dedicated driver; sensor is optional and must not block board PR. |
+| GPIO45/CS1 contention corrupts SPI flash | Keep hog until driver handles CS1; verify CS polarity and flash read/hash safety on RAM boot before enabling. |
+| Mainline `ads7846` requires IRQ/regulator/touchscreen | Add a minimal hwmon-only quirk or use a small dedicated hwmon driver; keep binding vendor-prefixed. |
+| Upstream rejects board-specific/custom-protocol driver | Provide sanitized protocol evidence and hardware test results; keep the driver independent and optional; document limitation if not accepted. |
+| Temptation to ship a local kmod package | Prefer built-in config + generic pending/backport patch; a custom `KernelPackage` is not suitable for the upstream board PR. |
