@@ -834,23 +834,23 @@ Decisions and boundaries:
 
 ### 16.1 Workstream A — clean-room protocol specification
 
-- [ ] Determine whether the sensor is ADS7846/TSC2046-compatible (datasheet
+- [x] Determine whether the sensor is ADS7846/TSC2046-compatible (datasheet
       and non-destructive SPI capture/black-box probing); document SPI mode,
       framing, command bytes, sample width, channel mapping and voltage/
       temperature scaling.
-- [ ] Produce `docs/rb-spi-ts-behavior-spec.md` (sanitized, confidence
+- [x] Produce `docs/rb-spi-ts-behavior-spec.md` (sanitized, confidence
       labels, CS1 polarity/timing and shared-bus constraints) without copying
       vendor code or device-unique data.
-- [ ] Decide reuse path: extend/quirk in-tree `ads7846` for hwmon-only use,
+- [x] Decide reuse path: extend/quirk in-tree `ads7846` for hwmon-only use,
       or add a dedicated minimal hwmon driver.
 
 ### 16.2 Workstream B — Linux kernel upstreaming
 
-- [ ] Implement a minimal hwmon driver (temperature + two voltage channels)
+- [x] Implement a minimal hwmon driver (temperature + two voltage channels)
       with DT binding using `mikrotik,rb-spi-ts` and legacy match strings
       `rb-spi-ts`/`rb2011-spi-ts`; verify `checkpatch.pl`, `dtbs_check` and a
       clean build.
-- [ ] RAM-validate with the board DTS node + CS1 entry: readings match
+- [x] RAM-validate with the board DTS node + CS1 entry: readings match
       RouterOS health (~49-50 V, ~14-17 °C at ambient), no SPI errors, and
       flash MTD reads/hashes remain intact (shared SPI bus); repeat without
       the driver/CS node as negative control.
@@ -860,17 +860,17 @@ Decisions and boundaries:
 
 ### 16.3 Workstream C — OpenWrt carry and board integration
 
-- [ ] Add a separate `patches/openwrt-0003-...` carry patch containing the
+- [x] Add a separate `patches/openwrt-0003-...` carry patch containing the
       driver/binding (or `ads7846` hwmon-only quirk) under
       `target/linux/generic/pending-6.18/` (or `backport-6.18/` once merged),
       with `CONFIG_SENSORS_RB_SPI_TS=y` in `target/linux/ipq40xx/config-6.18`
       (or the appropriate in-tree `ads7846` config); do not add a custom
       `kmod-*` package.
-- [ ] Update the board DTS only with the driver carried: add `spi-ts@1`
+- [x] Update the board DTS only with the driver carried: add `spi-ts@1`
       (`reg = <1>`, 1 MHz), add GPIO45 as CS1 in the SPI controller's CS
       mapping and remove the GPIO45 hog; keep all other board DTS changes in
       `patches/openwrt-0001-...`.
-- [ ] Validate on netbooted RAM: hwmon readings, flash read/write-safety
+- [x] Validate on netbooted RAM: hwmon readings, flash read/write-safety
       checks, reboot/netboot recovery, no probe errors; keep no flash writes
       until Phase 5/8 gates.
 - [ ] If the sensor is optional and the driver is not yet accepted, submit
@@ -884,6 +884,14 @@ readings work on the target without disturbing SPI flash; the Linux
 driver/binding is submitted upstream (or clearly tracked with `Link:`); the
 OpenWrt carry is a separate patch and the board-support PR remains
 independently reviewable; no custom kmod package is required.
+
+Status 2026-12-24: behavior spec, upstream driver/binding series
+(`patches/linux-0001-*`, `patches/linux-0002-*`), OpenWrt carry
+(`patches/openwrt-0003-*`), clean build, positive/negative RAM validation and
+RouterOS restore are complete (`docs/rb-spi-ts-cleanroom-implementation.md`).
+The Linux series is prepared; sending it to the maintainers and recording an
+upstream `Link:` remain pending. Board PR submission remains pending as
+before.
 
 | Risk | Mitigation |
 | --- | --- |

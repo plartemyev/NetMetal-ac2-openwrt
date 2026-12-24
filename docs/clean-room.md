@@ -115,6 +115,36 @@ The port keeps reverse engineering and implementation separated:
      tested; all eight LEDs toggled and panel mapping confirmed; SFP copper
      hotplug validated. No flash writes were performed.
 
+6. **RB SPI sensor reverse-engineering session (offline, 2026-12-24)**
+   - Inputs: the gitignored RouterOS 7.25.2 `ts.ko` module disassembly and
+     the real `dtb_config`/hardware spec; no vendor source is available.
+   - No vendor code/comments copied; output is the sanitized behavioural
+     spec `docs/rb-spi-ts-behavior-spec.md` covering SPI mode/framing,
+     ADS7846-compatible command bytes, 12-bit sample decoding, channel map,
+     scaling and shared-CS/GPIO45 constraints, with confidence labels.
+   - Hardware black-box probing in the integration session verified the
+     batch and per-channel ADS7846 frames, PD-bit variants and zero VBATT
+     channel on the target.
+
+7. **RB SPI sensor clean-room implementation session (2026-12-24)**
+   - Inputs: `docs/rb-spi-ts-behavior-spec.md`, `docs/hardware-spec.md`,
+     OpenWrt snapshot source and existing board patch only; barred from
+     vendor binaries/reverse-engineering notes for copying.
+   - Outputs: upstream driver/binding series
+     `patches/linux-0001-dt-bindings-hwmon-add-mikrotik-rb-spi-ts.patch`
+     and `patches/linux-0002-hwmon-add-rb-spi-ts-driver.patch`;
+     OpenWrt carry `patches/openwrt-0003-ipq40xx-add-rb-spi-ts-hwmon-support.patch`
+     (generic pending kernel patch `980-hwmon-rb-spi-ts.patch`, config,
+     board DTS node/CS1/hog removal); implementation/validation record
+     `docs/rb-spi-ts-cleanroom-implementation.md`.
+   - Validation (main session): checkpatch clean for driver/binding,
+     dt-validate clean for the new node, clean snapshot build, RAM boot
+     positive run (hwmon `rb_spi_ts`: in1_input 0, in2_input 50.4–50.5 V,
+     temp1_input 10.2–11.7 °C; MTD hashes unchanged across 20 read cycles;
+     GPIO45 CS1 high idle; no SPI errors), negative-control DTB boot (no
+     sensor node/hwmon, hashes unchanged, hog high) and reboot back to
+     RouterOS; no flash writes.
+
 ## Current clean-room deliverables
 
 - `docs/hardware-spec.md` — hardware specification (reverse-engineering
@@ -131,6 +161,17 @@ The port keeps reverse engineering and implementation separated:
   clean-room copper-SFP kernel patch (minimal `qca807x` SGMII acceptance;
   clean-build RAM-validated 1 Gbps copper link/traffic, 100 Mbit/s copper,
   down/up recovery, negative control, and ~919 Mbit/s aggregate throughput).
+- `docs/rb-spi-ts-behavior-spec.md` — board SPI temperature/voltage sensor
+  behavioural specification (clean-room RE output).
+- `docs/rb-spi-ts-cleanroom-implementation.md` — RB SPI sensor
+  implementation mapping, static checks and RAM validation evidence.
+- `patches/linux-0001-dt-bindings-hwmon-add-mikrotik-rb-spi-ts.patch` and
+  `patches/linux-0002-hwmon-add-rb-spi-ts-driver.patch` — Linux upstream
+  binding + minimal hwmon driver series.
+- `patches/openwrt-0003-ipq40xx-add-rb-spi-ts-hwmon-support.patch` —
+  separate OpenWrt carry patch adding generic pending kernel patch
+  `980-hwmon-rb-spi-ts.patch`, config and board DTS sensor/CS1 wiring
+  (RAM-validated positive and negative control; no flash writes).
 
 ## Hardware verification still required
 

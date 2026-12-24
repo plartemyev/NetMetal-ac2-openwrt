@@ -75,6 +75,20 @@ a merged PR to `openwrt/openwrt` and a Table of Hardware page.
   35/32 °C, no throttling/oops, 3622/3622 pings, 12/12 HTTP 204 checks
   (`docs/lte-ram-validation.md`). eSIM and IPv6/roaming attach validation
   remain pending; RouterOS was restored.
+- **RB SPI sensor: clean-room spec + hwmon driver RAM-validated**
+  (2026-12-24, netbooted snapshot initramfs, no flash writes) —
+  `docs/rb-spi-ts-behavior-spec.md` records the ADS7846/TSC2046-compatible
+  9-byte batch frame, per-channel framing, channel map and scaling. The
+  upstream series (`patches/linux-0001-*` binding, `patches/linux-0002-*`
+  minimal hwmon driver) and separate OpenWrt carry (`patches/openwrt-0003-*`,
+  generic pending kernel patch + config + DTS CS1/GPIO45 wiring) were
+  validated: `hwmon0` `rb_spi_ts` reports `in1_input` 0 (unconnected VBATT),
+  `in2_input` 50.4–50.5 V matching RouterOS health and `temp1_input`
+  10.2–11.7 °C (RouterOS 12–13 °C at the final restore); 20 hwmon read
+  cycles left all six MTD hashes byte-identical, GPIO45 CS1 idled high, no
+  SPI errors; negative-control DTB without the sensor node/hwmon passed;
+  RouterOS restored with `boot-device=nand-if-fail-then-ethernet`. Linux
+  upstream submission is pending (`docs/rb-spi-ts-cleanroom-implementation.md`).
 - **Verdict: feasible, but not supported by OpenWrt upstream today.**
 
 OpenWrt has no NetMetal ac² board DTS or device entry. The work is a board
@@ -127,9 +141,14 @@ SIM data are deliberately omitted.
 | `docs/sfp-routeros-behavior-spec.md` | Offline RouterOS copper-SFP behavioral spec (clean-room RE output) |
 | `docs/sfp-cleanroom-implementation.md` | Clean-room copper-SFP implementation notes and hardware test plan |
 | `docs/lte-ram-validation.md` | LTE/APN/IPv6/roaming/band/cell-lock, miniPCIe power-cycle and 1 h thermal/load RAM validation |
+| `docs/rb-spi-ts-behavior-spec.md` | Clean-room RB SPI temperature/voltage sensor protocol and scaling spec |
+| `docs/rb-spi-ts-cleanroom-implementation.md` | RB SPI hwmon driver implementation and RAM validation record |
 | `docs/clean-room.md` | Clean-room separation record and deliverables |
 | `patches/openwrt-0001-ipq40xx-add-support-for-MikroTik-NetMetal-ac2.patch` | Clean-room OpenWrt snapshot board-support patch |
 | `patches/openwrt-0002-ipq40xx-add-QCA8072-copper-SFP-support.patch` | Clean-room QCA8072 copper-SFP kernel patch (1 Gbps copper RAM-validated) |
+| `patches/openwrt-0003-ipq40xx-add-rb-spi-ts-hwmon-support.patch` | OpenWrt carry for rb-spi-ts driver/binding, config and DTS CS1/GPIO45 wiring |
+| `patches/linux-0001-dt-bindings-hwmon-add-mikrotik-rb-spi-ts.patch` | Linux upstream DT binding + MAINTAINERS patch |
+| `patches/linux-0002-hwmon-add-rb-spi-ts-driver.patch` | Linux upstream minimal hwmon driver patch |
 
 ## Ground rules
 

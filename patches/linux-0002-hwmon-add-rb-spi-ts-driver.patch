@@ -1,0 +1,293 @@
+From f17e8a6e1a9a64bde8a05f7bc84478999ef187c0 Mon Sep 17 00:00:00 2001
+From: Pavel Artemev <a@pavel.bz>
+Date: Thu, 24 Dec 2026 18:04:45 +0300
+Subject: [PATCH 2/2] hwmon: add MikroTik RouterBOARD SPI temperature/voltage
+ sensor
+
+Add a minimal hwmon driver for the ADS7846/TSC2046-compatible board
+sensor on MikroTik RouterBOARD devices. It reads VBATT, VAUX and the two
+temperature channels in one 9-byte SPI frame and exposes the two voltage
+inputs and differential board temperature. Touchscreen, LCD and misc
+/dev/ts functionality is intentionally not ported.
+
+Signed-off-by: Pavel Artemev <a@pavel.bz>
+---
+ drivers/hwmon/Kconfig     |  10 ++
+ drivers/hwmon/Makefile    |   1 +
+ drivers/hwmon/rb-spi-ts.c | 231 ++++++++++++++++++++++++++++++++++++++
+ 3 files changed, 242 insertions(+)
+ create mode 100644 drivers/hwmon/rb-spi-ts.c
+
+diff --git a/drivers/hwmon/Kconfig b/drivers/hwmon/Kconfig
+index 4d852e6..1be416d 100644
+--- a/drivers/hwmon/Kconfig
++++ b/drivers/hwmon/Kconfig
+@@ -1918,6 +1918,16 @@ config SENSORS_RASPBERRYPI_HWMON
+ 	  This driver can also be built as a module. If so, the module
+ 	  will be called raspberrypi-hwmon.
+ 
++config SENSORS_RB_SPI_TS
++	tristate "MikroTik RouterBOARD SPI temperature/voltage sensor"
++	depends on SPI
++	help
++	  If you say yes here you get support for the ADS7846-compatible
++	  temperature/voltage sensor found on MikroTik RouterBOARD devices.
++
++	  This driver can also be built as a module. If so, the module
++	  will be called rb-spi-ts.
++
+ config SENSORS_SA67MCU
+ 	tristate "Kontron sa67mcu hardware monitoring driver"
+ 	depends on MFD_SL28CPLD || COMPILE_TEST
+diff --git a/drivers/hwmon/Makefile b/drivers/hwmon/Makefile
+index 73b2abd..9b6cc09 100644
+--- a/drivers/hwmon/Makefile
++++ b/drivers/hwmon/Makefile
+@@ -198,6 +198,7 @@ obj-$(CONFIG_SENSORS_PT5161L)	+= pt5161l.o
+ obj-$(CONFIG_SENSORS_PWM_FAN)	+= pwm-fan.o
+ obj-$(CONFIG_SENSORS_QNAP_MCU_HWMON)	+= qnap-mcu-hwmon.o
+ obj-$(CONFIG_SENSORS_RASPBERRYPI_HWMON)	+= raspberrypi-hwmon.o
++obj-$(CONFIG_SENSORS_RB_SPI_TS)	+= rb-spi-ts.o
+ obj-$(CONFIG_SENSORS_SA67MCU)	+= sa67mcu-hwmon.o
+ obj-$(CONFIG_SENSORS_SBTSI)	+= sbtsi_temp.o
+ obj-$(CONFIG_SENSORS_SBRMI)	+= sbrmi.o
+diff --git a/drivers/hwmon/rb-spi-ts.c b/drivers/hwmon/rb-spi-ts.c
+new file mode 100644
+index 0000000..044bbfe
+--- /dev/null
++++ b/drivers/hwmon/rb-spi-ts.c
+@@ -0,0 +1,231 @@
++// SPDX-License-Identifier: GPL-2.0-or-later
++/*
++ * Hwmon driver for the MikroTik RouterBOARD SPI temperature/voltage sensor.
++ *
++ * The sensor is an ADS7846/TSC2046-compatible 12-bit ADC.  A single 9-byte
++ * full-duplex transfer clocks the four single-ended conversions (VBATT, VAUX,
++ * TEMP1, TEMP0); each 16-bit big-endian response contains a 12-bit value in
++ * bits 14..3.
++ */
++
++#include <linux/device.h>
++#include <linux/hwmon.h>
++#include <linux/math64.h>
++#include <linux/module.h>
++#include <linux/mutex.h>
++#include <linux/of.h>
++#include <linux/spi/spi.h>
++#include <linux/unaligned.h>
++
++#define RB_SPI_TS_FRAME_LEN	9
++#define RB_SPI_TS_INVALID	0xffff
++
++struct rb_spi_ts {
++	struct spi_device *spi;
++	struct mutex lock; /* protect tx/rx buffers and transfer */
++	u8 tx[RB_SPI_TS_FRAME_LEN] __aligned(4);
++	u8 rx[RB_SPI_TS_FRAME_LEN] __aligned(4);
++	u32 vbatt_num;
++	u32 vbatt_den;
++	u32 vaux_num;
++	u32 vaux_den;
++};
++
++struct rb_spi_ts_raw {
++	u16 vbatt;
++	u16 vaux;
++	u16 temp0;
++	u16 temp1;
++};
++
++static u16 rb_spi_ts_adc(const u8 *p)
++{
++	u16 raw = get_unaligned_be16(p);
++
++	if (raw == RB_SPI_TS_INVALID)
++		return 0;
++
++	return (raw >> 3) & 0xfff;
++}
++
++static int rb_spi_ts_read_raw(struct rb_spi_ts *priv, struct rb_spi_ts_raw *raw)
++{
++	struct spi_transfer xfer = {
++		.tx_buf = priv->tx,
++		.rx_buf = priv->rx,
++		.len = RB_SPI_TS_FRAME_LEN,
++	};
++	struct spi_message msg;
++	int ret;
++
++	mutex_lock(&priv->lock);
++	spi_message_init(&msg);
++	spi_message_add_tail(&xfer, &msg);
++	ret = spi_sync(priv->spi, &msg);
++	if (!ret) {
++		raw->vbatt = rb_spi_ts_adc(&priv->rx[1]);
++		raw->vaux = rb_spi_ts_adc(&priv->rx[3]);
++		raw->temp0 = rb_spi_ts_adc(&priv->rx[7]);
++		raw->temp1 = rb_spi_ts_adc(&priv->rx[5]);
++	}
++	mutex_unlock(&priv->lock);
++
++	return ret;
++}
++
++static int rb_spi_ts_read(struct device *dev, enum hwmon_sensor_types type,
++			  u32 attr, int channel, long *val)
++{
++	struct rb_spi_ts *priv = dev_get_drvdata(dev);
++	struct rb_spi_ts_raw raw;
++	int ret;
++
++	ret = rb_spi_ts_read_raw(priv, &raw);
++	if (ret)
++		return ret;
++
++	switch (type) {
++	case hwmon_in:
++		if (channel == 1) {
++			*val = div_u64((u64)raw.vbatt * priv->vbatt_num,
++				       priv->vbatt_den);
++		} else if (channel == 2) {
++			*val = div_u64((u64)raw.vaux * priv->vaux_num,
++				       priv->vaux_den);
++		} else {
++			return -EOPNOTSUPP;
++		}
++		break;
++	case hwmon_temp:
++		/* Difference of TEMP1 and TEMP0, in millidegrees Celsius. */
++		*val = 1445L * ((long)raw.temp1 - (long)raw.temp0) - 273000L;
++		break;
++	default:
++		return -EOPNOTSUPP;
++	}
++
++	return 0;
++}
++
++static umode_t rb_spi_ts_is_visible(const void *data,
++				    enum hwmon_sensor_types type,
++				    u32 attr, int channel)
++{
++	/* The driver exposes in1_input/in2_input, matching the vendor layout. */
++	if (type == hwmon_in && channel == 0)
++		return 0;
++
++	return 0444;
++}
++
++static const struct hwmon_channel_info * const rb_spi_ts_info[] = {
++	HWMON_CHANNEL_INFO(in,
++			   HWMON_I_INPUT,	/* hidden placeholder */
++			   HWMON_I_INPUT,	/* in1_input: VBATT */
++			   HWMON_I_INPUT),	/* in2_input: VAUX */
++	HWMON_CHANNEL_INFO(temp, HWMON_T_INPUT),
++	NULL
++};
++
++static const struct hwmon_ops rb_spi_ts_hwmon_ops = {
++	.is_visible = rb_spi_ts_is_visible,
++	.read = rb_spi_ts_read,
++};
++
++static const struct hwmon_chip_info rb_spi_ts_chip_info = {
++	.ops = &rb_spi_ts_hwmon_ops,
++	.info = rb_spi_ts_info,
++};
++
++static int rb_spi_ts_parse_scale(struct device *dev, const char *property,
++				 u32 *num, u32 *den)
++{
++	u32 scale[2];
++	int ret;
++
++	*num = 1;
++	*den = 1;
++
++	if (!dev_of_node(dev))
++		return 0;
++
++	ret = of_property_read_u32_array(dev_of_node(dev), property, scale, 2);
++	if (ret)
++		return 0;	/* optional property */
++
++	if (!scale[1]) {
++		dev_err(dev, "%s: denominator must be non-zero\n", property);
++		return -EINVAL;
++	}
++
++	*num = scale[0];
++	*den = scale[1];
++
++	return 0;
++}
++
++static int rb_spi_ts_probe(struct spi_device *spi)
++{
++	struct device *hwmon_dev;
++	struct rb_spi_ts *priv;
++	int ret;
++
++	priv = devm_kzalloc(&spi->dev, sizeof(*priv), GFP_KERNEL);
++	if (!priv)
++		return -ENOMEM;
++
++	priv->spi = spi;
++	mutex_init(&priv->lock);
++
++	ret = rb_spi_ts_parse_scale(&spi->dev, "mikrotik,vbatt-scale",
++				    &priv->vbatt_num, &priv->vbatt_den);
++	if (ret)
++		return ret;
++	ret = rb_spi_ts_parse_scale(&spi->dev, "mikrotik,vaux-scale",
++				    &priv->vaux_num, &priv->vaux_den);
++	if (ret)
++		return ret;
++
++	priv->tx[0] = 0xa6; /* VBATT, single-ended, 12-bit */
++	priv->tx[2] = 0xe6; /* VAUX, single-ended, 12-bit */
++	priv->tx[4] = 0xf6; /* TEMP1, single-ended, 12-bit */
++	priv->tx[6] = 0x86; /* TEMP0, single-ended, 12-bit */
++
++	hwmon_dev = devm_hwmon_device_register_with_info(&spi->dev, "rb_spi_ts",
++							 priv,
++							 &rb_spi_ts_chip_info,
++							 NULL);
++	if (IS_ERR(hwmon_dev))
++		return PTR_ERR(hwmon_dev);
++
++	return 0;
++}
++
++static const struct of_device_id rb_spi_ts_of_match[] = {
++	{ .compatible = "mikrotik,rb-spi-ts" },
++	{ .compatible = "rb-spi-ts" },
++	{ .compatible = "rb2011-spi-ts" },
++	{ }
++};
++MODULE_DEVICE_TABLE(of, rb_spi_ts_of_match);
++
++static const struct spi_device_id rb_spi_ts_id[] = {
++	{ "rb-spi-ts" },
++	{ "rb2011-spi-ts" },
++	{ }
++};
++MODULE_DEVICE_TABLE(spi, rb_spi_ts_id);
++
++static struct spi_driver rb_spi_ts_driver = {
++	.driver = {
++		.name = "rb-spi-ts",
++		.of_match_table = rb_spi_ts_of_match,
++	},
++	.probe = rb_spi_ts_probe,
++	.id_table = rb_spi_ts_id,
++};
++
++module_spi_driver(rb_spi_ts_driver);
++
++MODULE_DESCRIPTION("MikroTik RouterBOARD SPI temperature/voltage sensor");
++MODULE_LICENSE("GPL");
+-- 
+2.98.0
+
