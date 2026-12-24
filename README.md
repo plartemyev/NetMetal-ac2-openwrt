@@ -43,7 +43,12 @@ a merged PR to `openwrt/openwrt` and a Table of Hardware page.
   produced mod-def0/LOS and carrier transitions, EEPROM re-read on each
   insert, and restored the 1 Gbps/full link with clean traffic and counters.
   Fiber 1000BASE-X loopback remains pending
-  (`docs/sfp-openwrt-research.md`).
+  (`docs/sfp-openwrt-research.md`). Upstream scouting and the
+  maintainer-style review are recorded in `docs/sfp-upstream-scouting.md`;
+  RAM verification on Linux 7.4 confirmed unmodified upstream `qca807x`
+  accepts and links the module once `config_init` ordering is accounted for,
+  so the SGMII acceptance patch is not needed upstream (a separate
+  boot-present-module `config_init` ordering issue was observed).
 - **Expanded RAM validation: complete for the board-only checks** (2026-12-24,
   netbooted snapshot initramfs with a private test overlay: WPA2 AP on both
   radios, static management LAN, MBIM LTE profile). Ether1 iperf3: single
@@ -140,6 +145,9 @@ SIM data are deliberately omitted.
 | `docs/sfp-openwrt-research.md` | OpenWrt SFP copper bring-up research, options and test plan |
 | `docs/sfp-routeros-behavior-spec.md` | Offline RouterOS copper-SFP behavioral spec (clean-room RE output) |
 | `docs/sfp-cleanroom-implementation.md` | Clean-room copper-SFP implementation notes and hardware test plan |
+| `docs/sfp-upstream-scouting.md` | Upstream SFP/phy_port picture, netdev review procedures and maintainer-style review |
+| `docs/watchdog-ipq4019.md` | IPQ4019 KPSS watchdog DT/config/userspace notes and RAM recovery observations |
+| `docs/sfp-production-plan.md` | Accepted production snapshot patch/watchdog plan and upstreaming notes |
 | `docs/lte-ram-validation.md` | LTE/APN/IPv6/roaming/band/cell-lock, miniPCIe power-cycle and 1 h thermal/load RAM validation |
 | `docs/rb-spi-ts-behavior-spec.md` | Clean-room RB SPI temperature/voltage sensor protocol and scaling spec |
 | `docs/rb-spi-ts-cleanroom-implementation.md` | RB SPI hwmon driver implementation and RAM validation record |
