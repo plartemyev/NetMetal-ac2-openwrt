@@ -125,7 +125,7 @@ RouterOS kernel module) gives:
 
 | Signal | GPIO | Direction / polarity | Confidence |
 | --- | --- | --- | --- |
-| `tx-disable` | 27 | output; active high; vendor initialises line low (TX enabled) | derived |
+| `tx-disable` | 27 | output; active low (physical high = TX enabled); vendor raw 1 while enabled | verified |
 | `mod-def0` (module detect) | 24 | input; active low (module absent high) | derived |
 | `rx-los` | 25 | input; active high | derived |
 | `tx-fault` | — | not connected (`-1`) | derived |
@@ -151,17 +151,21 @@ internal Marvell 88E1111 PHY was detected over SFP MDIO-over-I²C
 is disabled. `sfp_select_interface()` selects `PHY_INTERFACE_MODE_SGMII` from
 its 1000BASE-T capability and in-tree `qca807x_sfp_insert()` accepts only
 `1000BASEX`/`100BASEX`, so it is rejected with
-`Incompatible SFP module inserted`. A test-only OpenWrt RAM image with a
-generic SGMII-selected-copper-module fallback in `qca807x` accepted the module
-(`SGMII SFP module, trying 1000Base-X fallback`) but did not bring the link up.
-There is no DT-only override; the 100 Mbit/s RouterOS behaviour, module PHY
-mode/init and QCA8072 SerDes setup remain open (see
-`docs/sfp-openwrt-research.md`), and a 1000BASE-X fiber module + optical
-loopback is still required to validate the fiber path. Offline RouterOS
-firmware RE and a clean-room candidate patch are now recorded in
-`docs/sfp-routeros-behavior-spec.md` and
-`docs/sfp-cleanroom-implementation.md`; hardware validation of the candidate
-is pending.
+`Incompatible SFP module inserted`.
+
+Hardware validation on 2026-12-24 found the remaining OpenWrt no-link cause:
+the SFP cage `TX_DISABLE` line on GPIO27 is physically active-low, so with
+`GPIO_ACTIVE_HIGH` the SFP core drove it low and held the module transmitter
+disabled. Setting `tx-disable-gpios` to `GPIO_ACTIVE_LOW` and accepting
+`PHY_INTERFACE_MODE_SGMII` in `qca807x_sfp_insert()` makes the stock in-tree
+driver link `sfp1` at 1 Gbps/full and pass bidirectional traffic with zero
+errors; forced 100 Mbit/s copper also passes via module-side negotiation
+while the host stays at 1 Gbps/full. The module 88E1111 remains unbound and
+at its power-on `reg27=0x829c`; extra RouterOS register/EEPROM/EEE/QCOM
+sequences are not required for this copper link. `docs/sfp-routeros-behavior-spec.md`
+and `docs/sfp-cleanroom-implementation.md` record the details; a 1000BASE-X
+fiber module + optical loopback and physical hotplug removal/reinsertion are
+still required.
 
 ## 4. PCIe/USB and LTE
 
@@ -297,12 +301,12 @@ the next maintenance window. `hard_config` confirms UART hardware exists
   port 4 = `ether1` (PHY3), port 5 = `sfp1` (PHY4), other switch ports
   disabled; `ether1` gets base MAC, `sfp1` base+1.
 - SFP: `i2c-gpio` (SDA GPIO35, SCL GPIO34, open-drain), `sff,sfp` node with
-  `tx-disable-gpios` GPIO27 active-high, `mod-def0-gpios` GPIO24 active-low,
+  `tx-disable-gpios` GPIO27 active-low, `mod-def0-gpios` GPIO24 active-low,
   `los-gpios` GPIO25 active-high, no tx-fault; attach `sfp = <&sfp>` to
   `ethphy4`. Include `kmod-i2c-gpio` and `kmod-sfp` in image packages.
-  RouterOS works with the copper 1000BASE-T SFP module; in-tree `qca807x`
-  rejects it (SGMII), so OpenWrt needs qca807x SGMII/1000BASE-T support and
-  separate 1000BASE-X fiber validation.
+  RouterOS works with the copper 1000BASE-T SFP module; OpenWrt needs the
+  active-low TX_DISABLE DTS flag plus qca807x SGMII acceptance (RAM-validated
+  1 Gbps copper), and separate 1000BASE-X fiber validation.
 - LEDs/button: `gpio-leds` for GPIO0 (blue `power`/PWR), GPIO1 (green
   `user`/SFP), GPIO3 (green `link-act`/ETH), GPIO4/28/29/30/31 (green
   signal1..5 / RouterOS `led1`..`led5`); `gpio-keys` reset on GPIO5

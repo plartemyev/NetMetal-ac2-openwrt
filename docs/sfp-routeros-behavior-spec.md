@@ -6,18 +6,20 @@ hardware-visible register level for QCA8072 PHY4/package PHY5, the SFP cage and
 the inserted OptTech `OTSFP-TX` copper 1000BASE-T module, and what an
 independent OpenWrt implementation must reproduce.
 
-Derived only from offline artifacts: RouterOS 7.25.2 ARM kernel modules,
-`dtb_config.dts`, the existing diagnostics/research notes and prior hardware
-register observations. No hardware was contacted and no vendor source/comments
-are reproduced; pseudocode and register constants are behavioural facts.
+Derived from offline artifacts (RouterOS 7.25.2 ARM kernel modules,
+`dtb_config.dts`, existing diagnostics/research notes and prior register
+observations) plus 2026-12-24 OpenWrt 6.18.68 RAM-boot hardware validation
+(section 7). No hardware was contacted during this documentation update and
+no vendor source/comments are reproduced; pseudocode and register constants
+are behavioural facts.
 
 Device-unique values (MAC addresses, serial numbers, calibration data) are
 intentionally omitted.
 
 ## Confidence labels
 
-- **verified** — direct runtime observation, or unambiguous disassembly /
-  symbol+relocation evidence.
+- **verified** — direct hardware/runtime observation, or unambiguous
+  disassembly / symbol+relocation evidence.
 - **derived** — strong inference from the binary, DTB or the runtime captures;
   consistent with all evidence, but not directly observed on the wire.
 - **open** — not established offline; needs a hardware experiment.
@@ -283,7 +285,9 @@ standard check is false and the generic reset plus later port-enable/EEPROM
 path alone produces the observed link. Existing working-link evidence does not
 distinguish (a) from (b). The earlier "derived high" conclusion was too
 strong; resolving this needs live RouterOS FDT/kernel inspection or register
-comparison (section 6).
+comparison (section 6). Hardware validation (section 7) shows the QCOM
+sequence is not required for OpenWrt copper-SFP operation: stock in-tree
+qca8k-ipq4019 + qca807x initialization with minimal SGMII acceptance links.
 
 Assuming the QCOM/IPQ4019 branch (our board: port flags 0 and 2, neither has
 RGMII bit 0x10, so `global+0x2c` becomes 1 and the RGMII-only TCSR block at
@@ -536,14 +540,18 @@ The generic `phy_disable` wrapper additionally clears the enabled flag,
 resets cached settings, clears EEPROM-valid flag bit 5, wipes the cached
 EEPROM buffer, resets `phy+0x244`, and calls `netif_carrier_off`.
 
-**TX-disable polarity discrepancy (open):** `d23-dk` board[0x18] = 1, so
-RouterOS drives GPIO27 raw 0 at start/disable and raw 1 while the port is
-enabled, using the legacy integer-GPIO API (`gpiod_direction_output_raw` /
-`gpiod_set_raw_value_cansleep`, not DT polarity). The existing hardware spec
-describes GPIO27 as active-high TX-disable with vendor initial low; the
-binary shows raw high while traffic passes, so either the cage inverts this
-line, the label is misleading, or the module ignores TX_DISABLE. Needs a
-hardware measurement (section 6).
+**TX-disable polarity — verified hardware (2026-12-24, section 7):** the cage
+TX_DISABLE signal is **active-low** (GPIO27 physical HIGH = transmitter
+enabled). `d23-dk` board[0x18] = 1, so RouterOS drives GPIO27 raw 0 at
+start/disable and raw 1 while the port is enabled, using the legacy
+integer-GPIO raw API (`gpiod_direction_output_raw` /
+`gpiod_set_raw_value_cansleep`, not DT polarity); raw 1 therefore means
+physical HIGH/enabled. On OpenWrt the DTS `tx-disable-gpios` entry must be
+`GPIO_ACTIVE_LOW`: with `GPIO_ACTIVE_HIGH`, SFP core logical
+`tx_disable=0` drove GPIO27 physically LOW (TX disabled), causing NO-CARRIER,
+`rx_los=1`, and module copper link down; changing to `GPIO_ACTIVE_LOW` drives
+GPIO27 HIGH when enabled and makes the link work immediately. `ip link set
+sfp1 down` drives GPIO27 LOW and drops link; `up` drives HIGH and recovers.
 
 #### PHY4 C22 reg `0x1f` writers — exhaustive raw-instruction check
 
@@ -584,9 +592,14 @@ ops chain that write PHY4 reg `0x1f`:
   touch reg31; the common per-port block writes reg4, BMCR0, debug registers
   and MMD7 `0x3c`/`0x3e` only. Other `mov r1,#0x1f` sites in
   `ath8327_reset` target broadcast PHY address 31, not register `0x1f`.
-- Compared with OpenWrt's observed `0x0533`: `0x0533 ^ 0x0503 = 0x0030`, i.e.
-  OpenWrt has bits 4 and 5 set while both RouterOS writes (`0x8500` and
-  `0x0503`) clear them. RouterOS additionally starts on the copper page
+- **Hardware readback (2026-12-24, section 7):** manual PHY4 reg31 writes
+  showed write `0x0503` reads back `0x0533` while link down and `0x0513`
+  while linked; write `0x8500` reads back `0x8500`; the minimal working
+  OpenWrt path read `0x0513` when linked. Thus bits 4/5 are hardware/readback
+  state bits, not simple writable strap bits; OpenWrt's `0x0533` does not
+  indicate a failed RMW, and a full `0x0503` write or clearing bits 4/5 is not
+  required for the copper module. Exact semantics of bits 4/5/8/10 remain
+  **open** but non-blocking. RouterOS still starts on the copper page
   (bit15=1) in reset and switches to the fiber page (bit15=0) at enable.
 
 ### 2.4 Settings write (`set_settings`) and status read (`get_settings`)
@@ -792,7 +805,9 @@ Evidence:
    `COPPER_1000X_NOAN`: host/serial side 1000BASE-X without serial AN, bit 15
    fiber/copper auto set; copper page BMCR `0x1140` with copper AN enabled).
    RouterOS leaves reg27, the copper/fiber pages, soft reset, and
-   advertisements completely untouched.
+   advertisements completely untouched. Hardware validation (section 7.2)
+   confirms leaving the module unbound/default (`reg27=0x829c`) works for
+   1 Gbps/full bidirectional traffic.
 
 **Caveat:** the RouterOS kernel image itself is encrypted/compressed in the
 dump and only loadable network modules were disassembled. A built-in kernel
@@ -843,119 +858,92 @@ any string containing it). `ath8327.ko` writes only MMD7 `0x8020`, `0x8021`,
 `phy_helper.ko` writes `0x8074`–`0x8077` only in unrelated QCA8075/Atheros LED
 control functions. Linux `qca807x` writes `0x807e` bit 0
 (`QCA807X_MMD7_FIBER_MODE_AUTO_DETECTION_EN`) on fiber/SFP insertion; that
-write is absent from RouterOS.
+write is absent from RouterOS. Hardware validation (section 7) used stock
+qca807x with bit0 set (observed `0x0009`, and `0x0008` also tested working),
+so skipping `0x807e` is not required for the copper module.
 
 ---
 
-## 4. Explanation of the observed 100 Mbit/s copper operation
+## 4. Explanation of the observed 100 Mbit/s copper operation — verified hardware (2026-12-24)
 
-Facts established offline:
+Facts established:
 
-- **verified (runtime):** with Archer WAN forced to 100BASE-TX full only, L2
-  ARP passed through `sfp1`; RouterOS `monitor` still reported `rate: 1Gbps`
-  and stale partner advertisements (`docs/sfp-routeros-diagnostics.md`).
+- **verified (RouterOS runtime):** with Archer WAN forced to 100BASE-TX full
+  only, L2 ARP passed through `sfp1`; RouterOS `monitor` still reported
+  `rate: 1Gbps` and stale partner advertisements
+  (`docs/sfp-routeros-diagnostics.md`).
 - **verified (binary):** RouterOS never touches the module 88E1111 (section
-  3); QCA8072 PHY4 is the only active side. RouterOS configures PHY4 into
-  combo PSGMII/fiber mode (`reg31=0x0503`, bits 8 and 10 set, page bit15=0,
-  mode bits=3), enables/restarts QCA8072 autonegotiation via BMCR `0x1200`,
-  and on module insertion sets reg31 bit8 and logs `set mac mode sgmii:1
-  100base-fx:0` for this generic 1000BASE-T SFP. Its status path derives link
-  from QCA8072 PHY4 BMSR and **forces** reported speed 1000/full unless EEPROM
-  bytes indicate 100BASE-FX; it does not read the module's copper speed.
-- **verified (runtime/probe):** the module 88E1111 is in default mode
-  `reg27=0x829c` (mode 0xC `COPPER_1000X_NOAN`: host/serial side 1000BASE-X
-  without AN, bit15 auto set) with its copper page BMCR AN enabled (`0x1140`).
-- **project datasheet note (derived):** the OTSFP-TX datasheet is recorded in
-  `docs/sfp-openwrt-research.md` as stating that 10/100/1000BASE-T operation
-  requires a host SGMII interface and that a non-SGMII SerDes limits the module
-  to 1000BASE-T. That conflicts with a simple fixed-1000BASE-X model and has
-  not been reconciled with the observed 100 Mbit/s traffic.
+  3); QCA8072 PHY4 is the only active side. RouterOS drives the combo port in
+  PSGMII/fiber mode (full write `reg31=0x0503`; measured readbacks in section
+  7), enables/restarts QCA autonegotiation via BMCR `0x1200`, and its status
+  path **forces** reported speed 1000/full unless EEPROM bytes indicate
+  100BASE-FX; it does not read the module copper speed.
+- **verified (runtime/probe):** module 88E1111 stays in default mode
+  `reg27=0x829c` (mode 0xC `COPPER_1000X_NOAN`, host/serial side 1000BASE-X
+  without AN), copper page BMCR `0x1140` with copper AN enabled.
+- **verified (hardware, OpenWrt minimal working, section 7):** forcing Archer
+  WAN PHY to 100BASE-TX full only still passes ping over `sfp1` after a ~2 s
+  host link down/up transient; host `sfp1` reports linked 1 Gbps/full; the
+  module copper side renegotiates to 100 Mbit/s; restoring Archer PHY to
+  1000 auto restores ping.
 
-What is established: the 100 Mbit/s copper negotiation is performed on the
-module side, not by RouterOS. RouterOS never writes the module PHY, and forcing
-RouterOS `sfp1 advertise=100M-baseT-full` alone did not change the Archer link,
-which is consistent with the module's own copper page (`reg0=0x1140`, AN
-enabled) negotiating with the partner while the QCA8072 only sees its
-configured PSGMII-combo/fiber host-mode link. The RouterOS `monitor` `1Gbps`
-field is not evidence that the
-host SerDes actually runs at 1 Gbit/s: for the generic 1000BASE-T SFP branch the
-status function overwrites the speed with `1000` whenever PHY4 reports link.
+Conclusion: copper negotiation/renegotiation is performed by the module's
+88E1111, not by RouterOS or the Linux qca807x driver. The module handles
+copper 10/100/1000BASE-T operation and adapts it to the serial side while the
+QCA8072 host link remains configured as PSGMII-combo/fiber (1000BASE-X-class,
+1 Gbps host link; minimal OpenWrt config keeps stock qca807x mode/`0x807e`
+settings). This explains why forcing RouterOS `sfp1 advertise=100M-baseT-full`
+alone did not change the Archer link (RouterOS does not drive module copper
+advertisement) and why RouterOS reports 1 Gbps while copper is 100 Mbit/s: the
+monitor speed field is forced by the status path and matches the host-side
+1 Gbps link.
 
-The evidence does **not** select a single mechanism for reconciling 100 Mbit/s
-copper with the QCA8072 host link (**open**). Candidate mechanisms:
-
-1. **Module-side rate adaptation:** the 88E1111 negotiates 10/100/1000 on copper
-   and internally rate-matches/bridges that traffic onto its serial side, while
-   the QCA8072 host link remains a 1000 Mbit/s stream (1000BASE-X-compatible or
-   an SGMII-equivalent no-AN mode, depending on the undocumented QCA `reg31`
-   bits). This must account for the datasheet's SGMII requirement; either the
-   module has undocumented rate adaptation in mode 0xC, or the host mode is
-   SGMII-compatible despite the qca807x naming.
-2. **Host-side 100BASE-FX/other mode:** the QCA8072 combo port actually runs a
-   100 Mbit/s or rate-adapted host mode for this module (for example
-   100BASE-FX), the module converts between 100BASE-TX copper and that serial
-   mode, and RouterOS still reports 1 Gbps solely because its status code
-   forces the speed field. QCA8072 PHY4 BMSR link-up alone cannot distinguish
-   1000BASE-X from 100BASE-FX in this path.
-3. **Vendor SerDes mode in `reg31` bits 4/5/8/10:** these bits are undocumented
-   in upstream `qca807x` (which knows only mode 3 = PSGMII combo fiber for
-   1000BASE-X/100BASE-FX and bit15 page select). RouterOS's values
-   (`0x8500` at reset, `0x0503` at enable, including clearing bits 4/5) may
-   select a host SerDes behavior that interoperates with the 88E1111's power-on
-   mode; a hardware capture of QCA PHY4 status and the module pages is needed
-   to decide.
-
-Static analysis rules out any RouterOS I2C or MDIO access to the module to
-switch its copper/serial mode; whatever happens is module-internal or a
-consequence of the QCA SerDes mode. Separating mechanisms 1–3 is the purpose
-of experiment 4 in section 6.2.
+Remaining open detail (**100 Mbit/s measurement detail**): the exact
+module-internal rate-adaptation mechanism/registers and detailed host PHY
+status during the ~2 s transient were not captured; the behavioral explanation
+above is hardware-verified. The project datasheet note claiming 10/100/1000
+needs host SGMII is not explained at the internal-module level, though the
+observed 100 Mbit/s operation is confirmed.
 
 ---
 
-## 5. OpenWrt fallback differences and clean-room requirements
+## 5. OpenWrt behavior, differences vs RouterOS, and clean-room requirements
 
-### 5.1 What the OpenWrt fallback test did vs RouterOS
+### 5.1 OpenWrt history and hardware-validated minimal behavior
 
-OpenWrt 6.18.68 with the test-only `qca807x` SGMII acceptance fallback
-(`docs/sfp-openwrt-research.md`):
-- stock rejected SGMII-selected module; fallback configured the combo port for
-  Mode 3 PSGMII combo + fiber page, set MMD7 `0x807e` bit 0 fiber
-  auto-detection, and set `PORT_FIBRE`;
-- observed QCA8072 PHY4: `reg31=0x0533` (mode 3, fiber page, bits 8 and 10
-  set, **bits 4 and 5 also set**), `reg0=0x1140`, `reg1=0x61c9` (no link),
-  `reg4=0x01e0`, `reg26=0x0001` (no media-detect bit), `reg5=0`, MMD7
-  `0x807e=0x0009`, MMD3 `0x805a=0x3000`;
-- package PHY5: `reg0=0x005f`, `reg11=0x008a`, MMD1 `0x6d=0x220c`;
-- module 88E1111 detected over MDIO-over-I2C but unbound (`CONFIG_MARVELL_PHY`
-  disabled); module registers stayed default (`reg27=0x829c`);
-- `sfp1` remained NO-CARRIER; Archer port 1 stayed down.
+Earlier OpenWrt 6.18.68 fallback test (with active-high TX_DISABLE DTS):
+stock `qca807x` rejected the SGMII-selected copper module; the test fallback
+accepted SGMII, kept Mode 3 PSGMII combo/fiber page, set MMD7 `0x807e` bit 0,
+and set `PORT_FIBRE`. With `tx-disable-gpios` described as `GPIO_ACTIVE_HIGH`,
+SFP core logical `tx_disable=0` drove GPIO27 physically LOW (transmitter
+disabled), so `sfp1` stayed NO-CARRIER, `rx_los=1`, and module 88E1111 BMSR
+link stayed down. Historical register observations in that failed state:
+PHY4 `reg31=0x0533`, `reg0=0x1140`, `reg1=0x61c9`, `reg4=0x01e0`,
+`reg26=0x0001`, `reg5=0`, MMD7 `0x807e=0x0009`, MMD3 `0x805a=0x3000`; PHY5
+`reg0=0x005f`, `reg11=0x008a`, MMD1 `0x6d=0x220c`; module `reg27=0x829c`.
 
-Concrete behavioural differences vs RouterOS:
+Hardware validation on 2026-12-24 (section 7) identified the root cause:
+DTS `tx-disable-gpios` polarity was wrong. Changing it to `GPIO_ACTIVE_LOW`
+immediately made stock/upstream `qca807x` plus only
+`case PHY_INTERFACE_MODE_SGMII:` acceptance in `qca807x_sfp_insert()` link at
+1 Gbps/full and pass bidirectional traffic (zero errors), with the module
+PHY left default. The earlier full clean-room changes (full `reg31=0x0503`
+write, EEPROM classification, skipping `0x807e`, EEE disable, custom
+wake/status, RouterOS QCOM sequence) are **not required** for this copper
+module.
 
-| Area | RouterOS | OpenWrt fallback |
+| Area | RouterOS reference | Hardware-validated OpenWrt minimal (2026-12-24) |
 | --- | --- | --- |
-| PHY4 `reg31` | reset writes `0x8500`, enable writes `0x0503` (bits 4/5 clear) | leaves strap bits 4/5 set -> `0x0533` |
-| Package/PSGMII reset/calibration | if QCOM branch taken: full `@0x1dac` sequence (PHY5 reg0 `0x5b/0x1b/0x5b`, PHY5 `reg0x1a=0x2230` then `0x3230`, MMD1 `0x28` poll, SoC `0x1812008` bit0 toggle, `msleep_interruptible(200)`, PSGMII `0xa0` poll, final PHY5 reg0 `0x5f`), PSGMII MMIO `0x288=0x8380`, plus up to 100-attempt per-PHY packet-loopback calibration with MMD7 `0x8028=0x801f→0x001f`, `0x8021`, `0x8062`, `0x8029`, `0x8020`, `0x802d/e/f` and BMCR `0x9000/0x4140/0x1840` | only Linux qca807x package init (mode/PSGMII reset toggle/analog control/0x805a), no RouterOS calibration/0x1a/0x28/PSGMII MMIO `0x1b4/0x288` writes |
-| PHY5 reg `0x0b` / TX-drive | **no write on d23-dk** (clear-bits-`f0` branch is board-gated to five other models); ignores `qcom,tx-drive-strength-milliwatt` | Linux qca807x maps inherited DTB property `<300>` to bits7:4=`0x8` (register `0x80`), observed `0x008a` (low nibble `0xa`) |
-| Per-port/board tuning | d23-dk: clear PHY0..4 reg0x14 bit5 and BMCR bit15; debug-port writes; PHY31 broadcast setup; reg4 `0x11e1`; reset leaves BMCR `0x0800` until port open | generic Linux config (`reg4=0x01e0`, BMCR `0x1140` observed) |
-| Mode-select / EEPROM | reads EEPROM 0x50; selects `sgmii/100base-fx` from EEPROM bytes 6/0x0c/PN; for OTSFP-TX logs `sgmii:1,100base-fx:0`, sets reg31 bit8, restarts AN | does not read EEPROM for host-mode selection; relies on SFP core `SGMII` selection and forces 1000BASE-X fallback |
-| Fiber auto-detect | never writes MMD7 `0x807e` anywhere; MMD7 `0x8028` broadcast write enable set `0x801f` then disabled `0x001f` | sets MMD7 `0x807e=0x0009` (bit0=1) |
-| EEE/link enable | port enable clears power-down/reset, BMCR `0x1200`, disables EEE MMD3 `0x805d=0x1000` and MMD7 `0x003c=0`; get path restarts AN once on insertion | Linux genphy settings (`reg0=0x1140` observed), no RouterOS EEE disable/restart sequence |
-| TX-disable | raw GPIO27 0 at start, 1 on enable, 0 on disable | `tx_disable: 0` state; DTS assumed active-high |
-| Module PHY | never configured (88E1111 left default) | also left unbound/unconfigured |
-| Link status | derived from QCA8072 PHY4 BMSR, cleared on `rx_los` (normal flag state); module presence is a separate status bit; forced speed 1000 (or 100 for 100FX hint) | Linux phylink/SFP/fiber status; link down observed |
-
-Because OpenWrt observed PHY4 `reg1=0x61c9` (link down) while the module
-copper side was also not linkable, static analysis cannot isolate which single
-difference blocked OpenWrt. Missing package/PSGMII calibration/reset and
-PSGMII `0x288=0x8380`, wrong reg31 bits 4/5, missing AN restart/EEE/Wake
-sequence, and MMD7 `0x807e` auto-detect are candidate causes. Whether the
-RouterOS QCOM branch executes at all (section 2.2.0) and whether OpenWrt's
-DT-driven PHY5 reg `0x0b = 0x8a` differs from the RouterOS
-power-on/default value (RouterOS does not write reg `0x0b` on d23-dk) are
-also open. The module's 88E1111 not coming up on copper while host SerDes is
-down (some SFPs gate copper link on SerDes sync) is plausible and must be
-checked (section 6).
+| PHY4 `reg31` | reset full write `0x8500`, enable full write `0x0503`, insertion RMW bit8 only; linked readback hardware-dependent | stock qca807x original RMW mode3/fiber write works; linked readback `0x0513`; bits 4/5 are hardware/readback bits, `0x0533` is not a failed RMW |
+| Package/PSGMII initialization | if QCOM branch taken: PHY5 `reg0` pulse/`0x1a` values, PSGMII MMIO `0x288=0x8380`, up to 100 packet-loopback calibration attempts, MMD7 `0x8028` sequence | stock in-tree `qca8k-ipq4019` + `qca807x` package init works; PHY5 `reg0=0x005f`, `reg0x0b=0x008a`, `reg0x1a=0x3230`; RouterOS QCOM sequence not required for this copper link |
+| PHY5 reg `0x0b` / TX-drive | no write on d23-dk; ignores `qcom,tx-drive-strength-milliwatt` | Linux DT property `<300>` writes field to `0x8` (`0x80`), observed `0x008a`; works |
+| Mode-select / EEPROM | reads EEPROM 0x50; custom `sgmii`/`100base-fx` classification and reg31 bit8 logic | stock SFP core reads EEPROM (`ethtool -m sfp1` matches); only SGMII acceptance needed; no custom EEPROM classification |
+| Fiber auto-detect | never writes MMD7 `0x807e` anywhere | stock `qca807x` sets `0x807e` bit0 (observed `0x0009`; `0x0008` also tested working) |
+| EEE/wake/link enable | PHY4 reset/wake, EEE disable (`MMD3 0x805d`, `MMD7 0x3c`), AN restart | stock Linux genphy/qca807x enable/settings work; RouterOS EEE/wake sequence not required |
+| TX-disable | raw GPIO27 1 while enabled (physical HIGH = enabled) | DTS **must be `GPIO_ACTIVE_LOW`** (logical disable 0 -> physical HIGH); active-high was the no-link root cause |
+| Module PHY | never configured (88E1111 left default) | left unbound/default `reg27=0x829c`; works |
+| Link status | derived from PHY4 BMSR/LOS, forced 1000/full | stock phylink/SFP fiber status: 1 Gbps/full, Port FIBRE, partner 1000baseX/Full, `rx_los=0`, ping passes, zero errors |
+| 100 Mbit/s copper | module negotiates copper; RouterOS forces 1 Gbps report | host stays linked 1 Gbps/full after ~2 s transient; module copper renegotiates to 100 Mbit/s; ping passes |
 
 ### 5.2 Clean-room implementation requirements
 
@@ -963,216 +951,243 @@ These are behavioural requirements derived from the evidence, not vendor code.
 Any independent implementation must satisfy them (or prove a simpler subset
 sufficient by hardware test). Confidence is given per item.
 
-**R1 — Port/PHY topology and bindings (verified)**
+**R1 — Port/PHY topology, bindings and SFP polarity (verified hardware)**
 - `sfp1` is QCA8072 combo port routed through switch MAC port 5, PHY MDIO
   address 4; `ether1` is PHY MDIO address 3; package control/PSGMII PHY is
-  MDIO address 5. The SFP cage is GPIO-controlled with I2C EEPROM at adapter 0,
-  7-bit addresses 0x50/0x51; `mod-def0` = GPIO24 active-low, `rx_los` = GPIO25
-  active-high, no `tx_fault`, `tx_disable` = GPIO27. Module-detect/LOS are
-  polled, not interrupt-driven.
-- Do **not** require the module 88E1111 to be bound/configured for operation;
-  RouterOS proves the module's power-on state (`reg27=0x829c`, mode 0xC,
-  copper AN enabled) works. If a Linux Marvell PHY driver is bound, ensure its
-  configured interface mode matches the QCA host mode; do not silently switch
-  the module to SGMII while driving QCA8072 as 1000BASE-X (open which mode
-  Linux should use).
+  MDIO address 5. The SFP cage has I2C EEPROM at adapter 0, 7-bit addresses
+  0x50/0x51; `mod-def0` = GPIO24 active-low, `rx_los` = GPIO25 active-high,
+  no `tx_fault`, `tx_disable` = GPIO27.
+- **DTS `tx-disable-gpios` must be `GPIO_ACTIVE_LOW`** (cage TX_DISABLE is
+  active-low; GPIO27 physical HIGH = transmitter enabled). This was the
+  hardware-verified root cause of the earlier OpenWrt no-link: with
+  `GPIO_ACTIVE_HIGH`, SFP core logical `tx_disable=0` drove GPIO27 physically
+  LOW, causing NO-CARRIER/`rx_los=1`; switching to `GPIO_ACTIVE_LOW` drove it
+  HIGH and link worked immediately. `ip link down/up` drives GPIO27 low/high
+  and drops/restores link (section 7).
+- Do **not** require module 88E1111 to be bound/configured for operation;
+  hardware validation confirms the default power-on state (`reg27=0x829c`,
+  mode 0xC, copper AN enabled) works with the module left unbound/default.
+  If a Linux Marvell PHY driver is bound, ensure its configured interface
+  mode matches the QCA host mode. Module-detect/LOS can be managed by the
+  standard SFP core; physical hotplug removal/reinsert remains untested.
 
-**R2 — Host-side mode selection (derived, high)**
-- For a copper 1000BASE-T SFP (SFF-8472 EEPROM byte 6 bit 3 set, or Linux SFP
-  core selecting SGMII/1000BASE-T), the QCA8072 combo port must be driven in
-  PSGMII-combo/fiber-page mode with `reg31` mode bits 3 (value 3) and bit 15
-  cleared, i.e. RouterOS final `0x0503` (`0x0400|0x0100|0x0003`). The strap
-  bits 4 and 5 present in OpenWrt's `0x0533` must be cleared (RouterOS writes
-  `0x8500` at init and `0x0503` at enable; whether clearing is critical is
-  open, but it is the observed working value).
-- Generic 1000BASE-T copper module quirk selection: let
-  `r = (EEPROM[6] & 0x08) && PN != "SP7041-E"` and
-  `fx = (EEPROM[6] & 0x10) || EEPROM[0x0c] == 1`. RouterOS sets reg31 bit8
-  when `r != 0`; when `r == 0` it clears bit8 only if `fx`, otherwise sets it.
-  Reported speed is 100 whenever `fx` is true and the link is up (independent
-  of `r`). For OTSFP-TX `r=1`, `fx=0`, so bit8 is set and logged as
-  `sgmii:1`. Unknown modules end with bit8 set. Do not apply the unused
-  `phy_helper` SFP-FSM high-speed/name quirk tables to this port.
-- RouterOS never writes MMD7 `0x807e` (section 3.4; the constant is absent
-  from all RouterOS modules); implementers must test whether leaving it clear
-  (RouterOS) or setting bit 0 (Linux qca807x) is required for the copper
-  module.
+**R2 — Host-side mode selection (hardware-validated minimal)**
+- Accept the SGMII-selected 1000BASE-T SFP in `qca807x_sfp_insert()`:
+  add `case PHY_INTERFACE_MODE_SGMII:` alongside the existing 1000BASEX/
+  100BASEX cases (or equivalent acceptance). This is the **only driver change
+  required** for the copper module: stock/upstream `qca807x` original RMW
+  mode3/fiber-page write, original MMD7 `0x807e` bit0 set, and original fiber
+  read-status path link at 1 Gbps/full and pass traffic.
+- Do **not** require RouterOS's full `reg31=0x0503` write, clearing bits 4/5,
+  EEPROM byte6/0x0c/PN classification, skipping MMD7 `0x807e`, EEE disable,
+  custom wake/status, or the QCOM package sequence for this copper module.
+  Hardware `reg31` readback: write `0x0503` reads `0x0533` link down and
+  `0x0513` linked; write `0x8500` reads `0x8500`; the minimal working linked
+  path reads `0x0513`. Bits 4/5 are hardware/readback state bits, not simple
+  writable strap bits, and `0x0533` did not indicate a failed RMW.
+- Optional RouterOS EEPROM `SP7041-E`/`100base-fx` classification is not
+  needed for OTSFP-TX; retain only if supporting other modules or 100BASE-FX.
+  Exact meanings of `reg31` bits 4/5/8/10 remain open but non-blocking.
 
-**R3 — QCA8072 package/SerDes initialization (derived, exact values verified)**
-- The package control PHY5 and PSGMII/SerDes path must be initialized at boot
-  with the RouterOS sequence in section 2.2.1/2.2.2 or a hardware-proven
-  subset. At minimum the implementation must account for:
-  - PHY5 `reg0` pulse sequence (`0x5b -> 0x1b -> 0x5b`, final `0x5f`) and
-    PHY5 `reg0x1a` values `0x2230`/`0x3230`, MMD1 `0x28` bit0 poll;
-  - SoC reset bit `0x1812008` bit0 set/clear and 200 ms sleep;
-  - PSGMII MMIO registers `0x98000+0x1b4=0x2200` and
-    `0x98000+0x288=0x8380` for d23-dk (the `0x8580` value is for the other
-    five named boards);
-  - PHY5 C22 reg `0x0b` is **not** written on d23-dk (the clear-bits-`f0`
-    branch is skipped); Linux qca807x's `0x008a` from inherited DTB `<300>`
-    should be compared against the RouterOS default on hardware before
-    treating it as required;
-  - per-PHY calibration/MMD7 updates (`0x8028` `0x801f`→`0x001f`, `0x8021`,
-    `0x8062`, `0x8029` 0/3, `0x8020=0xa000`, reads `0x802d/e/f == 0x3000/0`,
-    `0x8076=0x0670` on d23-dk) with retry if the bitmap is non-zero;
-  - PHY4/global BMCR sequence (`0x1840`, `0x9000`, `0x4140`, `0x1840`,
-    `0x0800`, `0x1200`) and debug-port writes (revision-dependent).
-  Because these are many hardware-specific calibration writes, they are
-  candidates, not all individually proven necessary; see section 6 for the
-  minimum hardware discrimination test.
+**R3 — QCA8072 package/SerDes initialization (hardware-validated minimal)**
+- Stock in-tree `qca8k-ipq4019` + `qca807x` package initialization, together
+  with R2's SGMII acceptance and R1's active-low TX_DISABLE DTS, is sufficient
+  for this copper SFP link. Hardware reads in the minimal working state:
+  PHY5 `reg0=0x005f`, `reg0x0b=0x008a`, `reg0x1a=0x3230`; MMD7
+  `0x8028=0x001f`; PHY4 `reg31=0x0513` linked; MMD7 `0x807e` observed
+  `0x0009` and `0x0008` also tested working.
+- The RouterOS QCOM package/PSGMII/calibration sequence (section 2.2,
+  including PHY5 pulses, PSGMII MMIO `0x1b4`/`0x288=0x8380`, and 100-attempt
+  packet-loopback calibration) is **reference behavior only**, not required
+  for this copper module. Whether RouterOS executes it remains open; whether
+  it matters for other media/robustness remains open. PHY5 `reg0x0b=0x008a`
+  comes from Linux's inherited DT `<300>` setting and works; RouterOS does not
+  write this register on `d23-dk`.
 
-**R4 — Port enable/disable and EEE (derived, high)**
-- On SFP port enable: write PHY4 reg31 `0x0503`, perform QCA PHY reset/wake
-  (clear power-down bit 11, set reset bit 15, poll, then BMCR `0x1200`), and
-  disable EEE with standard indirect MMD writes: MMD3 reg `0x805d = 0x1000`
-  and MMD7 reg `0x003c = 0x0000` (QCA8072 ID in the QCA807x range).
-- On port disable: power down PHY4 with BMCR `0x0800`, clear cached
-  EEPROM-valid state, and set TX_DISABLE inactive. Resolve TX_DISABLE physical
-  polarity by test (RouterOS raw 1 while enabled).
+**R4 — Port enable/disable and TX_DISABLE (hardware-validated minimal)**
+- Standard Linux `qca807x`/phylink enable plus SFP core TX_DISABLE handling
+  with DTS `GPIO_ACTIVE_LOW` is sufficient; RouterOS's PHY4 `reg31=0x0503`
+  full write, EEE-disable writes, and custom wake/status sequence are not
+  required for this copper module.
+- On `ip link set sfp1 down`, SFP core drives GPIO27 physically LOW (TX
+  disabled) and link drops; `up` drives it HIGH and link recovers. On disable
+  keep `tx_disable` asserted (logical 1 -> physical LOW with active-low DTS).
 
-**R5 — EEPROM/status/link handling (verified/derived)**
-- Read SFP A0 EEPROM through I2C 0x50 (byte offset 0, 0x80 bytes into
-  logical offsets 0..0x7f); optionally read A2 at I2C 0x51 (byte offset 0,
-  0x80 bytes into logical offsets 0x80..0xff) if byte `0x5c` bit 6 is set.
-  Validate CC_BASE/CC_EXT. Do not perform MDIO-over-I2C access to 0x56 for
-  basic copper operation.
-- On module insertion transition (presence GPIO24 goes active): once, after
-  EEPROM validation, choose reg31 bit8 / AN restart per R2 and log/record the
-  classification; RouterOS's insertion-edge guard is cached status bit 0
-  (`phy+0x4c`). If EEPROM bit5 remains set, reinsertion without a port disable
-  reuses the cached image; on removal RouterOS resets only the i2c helper cache,
-  while port disable clears the EEPROM-valid bit and buffer.
-- Link status = QCA8072 PHY4 BMSR link, cleared when `rx_los` is active (under
-  the normal `phy+0xc8` bit 4 clear condition); module presence (GPIO24 raw 0)
-  is reported as a separate status flag and is not ANDed into the link result
-  in `ath8327_get_settings`. tx-fault is absent on this board. Report full
-  duplex and speed 1000 for a generic 1000BASE-T copper module (or 100 for the
-  EEPROM 100BASE-FX hint), regardless of module copper-side negotiated speed.
-- RouterOS leaves the host QCA8072 mode in the generic 1000BASE-T SFP state
-  and does not explicitly program a copper-speed-dependent SerDes mode; do not
-  configure the module PHY for forced 100 Mbit/s. Whether the host QCA link
-  actually runs at 1000 or another rate during 100 Mbit/s copper operation is
-  open (section 4).
+**R5 — EEPROM/status/link handling (hardware-validated minimal)**
+- Standard SFP core/phylib reads the module EEPROM through I2C 0x50/0x51
+  (`ethtool -m sfp1` matches EEPROM). RouterOS's custom EEPROM classification
+  (`SP7041-E`, `100base-fx` heuristic, insertion `reg31` bit8 RMW) and custom
+  MDIO-over-I2C access are **not required** for this 1000BASE-T copper module.
+- Stock phylink/SFP fiber status works: QCA8072 BMSR/`reg1` link bit set,
+  `rx_los=0`, `sfp1` 1 Gbps/full, `ethtool sfp1` reports Speed 1000Mb/s,
+  Duplex Full, Port FIBRE, partner advertised 1000baseX/Full, auto-neg on,
+  Link detected yes; bidirectional ping passes with zero errors.
+- Leave module copper speed handling to the module and leave its PHY at
+  default (`reg27=0x829c`): during forced 100 Mbit/s copper operation the host
+  link remains 1 Gbps/full after a ~2 s transient while copper renegotiates.
+  Do not configure the module PHY or force QCA8072 to 100 Mbit/s.
 
-**R6 — Polling/link propagation (verified)**
-- Poll PHY4/package status periodically (RouterOS uses a 10-jiffy timer,
-  `phy_poll_timer`) and update switch MAC port link/speed state on change;
-  poll GPIO24/25 and EEPROM presence; no SFP interrupt handler.
+**R6 — Polling/link propagation and remaining lifecycle (hardware-validated minimal)**
+- Standard in-kernel `qca807x`/phylink/SFP status handling and normal carrier
+  propagation are sufficient; RouterOS's 10-jiffy poll timer and custom
+  forced-speed status path are reference only, not requirements.
+- Link down/up via `ip link` works and toggles TX_DISABLE correctly. Physical
+  hotplug removal/reinsertion and recovery behavior remain to be validated
+  (open).
 
 ---
 
-## 6. Unproven offline and minimal hardware experiments
+## 6. Open questions and remaining hardware experiments
 
 ### 6.1 Open questions
 
-1. **Live RouterOS FDT compatibility / reset branch [open — narrowed]**:
-   binary check is definitively `of_machine_is_compatible("qcom,ipq4019")`
-   (relocation/bytes verified, section 2.2). Dumped flash `dtb_config` root
-   compatible lacks it, and no module supplies the skipped QCA807x package
-   init. Determine whether runtime RouterOS modifies/presents the compatible
-   string or has a patched `of_machine_is_compatible` (so QCOM sequence runs),
-   or whether generic branch + port enable/EEPROM path suffices. Read
-   `/proc/device-tree/compatible` and PHY/PSGMII register state on RouterOS if
-   access exists; PSGMII `0x288=0x8380` and MMD7 `0x8028` writes occur only in
-   the QCOM branch.
-2. **QCA807x reg31 bit semantics [open]**: exact meaning of bits 4, 5, 8, 10
-   and whether bit8 selects SGMII or 1000BASE-X; whether bit8 is already 1
-   from hardware strap (OpenWrt observed `0x0533`) and RouterOS mainly clears
-   bits 4/5. Confirmed binary writers are full writes `0x8500`/`0x0503` plus
-   insertion RMW of bit8 only (section 2.3); bits 4/5 are the exact `0x30`
-   difference from OpenWrt `0x0533`. Also whether PHY4 BMCR soft reset
-   preserves reg31 mode/page.
-3. **Necessity of package calibration [open]**: which of the RouterOS PHY5 /
-   PSGMII MMIO / MMD7 packet-generator calibration / debug writes (including
-   PSGMII `0x288=0x8380`, `0x8028` broadcast-enable sequence) are required
-   for link vs merely conservative vendor tuning. All of them are inside the
-   QCOM branch.
-4. **100 Mbit/s host/module mechanism [open]**: determine whether the QCA8072
-   host link actually stays at 1 Gbit/s (module-side rate adaptation) or runs
-   at 100 Mbit/s/100BASE-FX/another rate-adapted mode, and which QCA `reg31`
-   bits/mode make the 88E1111 (mode 0xC) link at all. The RouterOS monitor
-   `1Gbps` field is forced by software and cannot distinguish these.
-5. **TX_DISABLE polarity [open]**: RouterOS raw 1 while enabled vs OpenWrt DTS
-   `GPIO_ACTIVE_HIGH`; verify physical level and whether the cage/module
-   observes it.
-6. **Switch revision branch [open]**: which debug/BMCR branch (revision
+1. **RouterOS live FDT compatibility / QCOM branch [open]**: binary check is
+   definitively `of_machine_is_compatible("qcom,ipq4019")` (section 2.2), while
+   dumped flash `dtb_config` root compatible lacks it and no module supplies
+   the skipped QCA807x init. Determine whether runtime RouterOS modifies/
+   presents the compatible string or has a patched check, or whether generic
+   branch + port enable suffices. Hardware validation (section 7) proves the
+   QCOM sequence is not needed for OpenWrt copper-SFP operation, so this is a
+   RouterOS-parity question, non-blocking for OpenWrt.
+2. **QCA807x reg31 bit semantics [open — non-blocking]**: exact meanings of
+   bits 4, 5, 8, 10 and page/readback behavior remain undocumented. Hardware
+   readback shows write `0x0503` -> `0x0533` link down / `0x0513` linked and
+   write `0x8500` -> `0x8500`; bits 4/5 are not simple writable strap bits and
+   `0x0533` is not a failed RMW. RouterOS's full writes `0x8500`/`0x0503` and
+   clearing bits 4/5 are not required for this copper link.
+3. **QCOM calibration necessity beyond copper [open]**: stock OpenWrt
+   `qca8k-ipq4019` + `qca807x` works for this copper module without RouterOS's
+   PHY5/PSGMII/MMD7 packet-loopback sequence (section 7). Whether that sequence
+   matters for other modules/media (e.g. fiber), board robustness, or exact
+   RouterOS parity remains open; whether RouterOS executes it is part of item 1.
+   The low `0x1f` bits of MMD7 `0x8028` (bit15 = broadcast write enable) also
+   lack documented meaning.
+4. **100 Mbit/s measurement detail [behavior resolved; detail open]**:
+   hardware validation confirms module-side copper negotiation/renegotiation
+   while host `sfp1` stays 1 Gbps/full after a ~2 s transient (section 7).
+   Exact module-internal rate-adaptation mechanism/registers and detailed host
+   PHY4 status during the transient were not captured.
+5. **Fiber 1000BASE-X module validation [open]**: a known 1000BASE-X fiber SFP
+   with optical loopback/far end has not yet been tested; validates the
+   QCA8072 combo SerDes path independently of the copper module.
+6. **Physical hotplug removal/reinsertion [open]**: not yet tested; verify
+   module-detect/LOS behavior, SFP core EEPROM re-read, TX_DISABLE state, and
+   link recovery on physical removal/reinsertion (including while linked).
+7. **Switch revision branch [open]**: which debug/BMCR branch (revision
    `0x1201` or other) runs on this board.
-7. **Per-phy poll period / timing [open]**: exact HZ-dependent interval and
-   whether interface down/up clears EEPROM cache as assumed.
-8. **`phy+0xc8` bit 4 [open]**: what capability/mode flag this raw bit means,
-   its value on this port, and whether it ever suppresses `rx_los` gating.
-9. **PHY5 reg `0x0b` default vs OpenWrt `0x008a` [open]**: RouterOS does not
-   write PHY5 reg `0x0b` on `d23-dk` and ignores
-   `qcom,tx-drive-strength-milliwatt`; Linux qca807x writes bits7:4=`0x8`
-   from the inherited `<300>` property. Read PHY5 reg `0x0b` on the hardware
-   under RouterOS to see whether the power-on/default matches `0x008a`.
-10. **MMD7 `0x8028` low bits [open]**: bit15 is the documented MDIO broadcast
-    write enable; the semantics of the low `0x1f` bits held by RouterOS are
-    not named in the available Linux header.
+8. **RouterOS poll/status internals [open — non-blocking]**: exact HZ-dependent
+   per-PHY poll period, cached EEPROM behavior on interface down/up, and
+   `phy+0xc8` bit 4 semantics. Standard Linux phylink/SFP handling is validated
+   sufficient for basic copper operation.
 
-### 6.2 Minimal hardware experiments on OpenWrt (with recovery armed)
+### 6.2 Remaining hardware experiments (with recovery armed)
+
+Completed 2026-12-24 tests (TX_DISABLE polarity, minimal SGMII acceptance
+driver, `reg31` readbacks, 100 Mbit/s copper behavior, stock QCOM package
+initialization) are recorded in section 7. Remaining tests:
 
 Use a dead-man reboot (hardware watchdog or scheduled watchdog as in
-`docs/sfp-openwrt-research.md`) for every PHY/package register experiment; do
+`docs/sfp-openwrt-research.md`) for any PHY5/package register experiment; do
 not clear PHY5 `reg0` bit 6 at runtime without one (earlier test dropped the
 PSGMII link and required a power cycle).
 
-1. **Host-side bisection without touching PHY5** (low risk):
-   with Linux qca807x fallback and module inserted, compare in small steps:
-   (a) set PHY4 reg31 `0x0503` (clear bits 4/5) and verify readback;
-   (b) clear/set MMD7 `0x807e` bit0;
-   (c) write BMCR `0x1200` and restart AN, read BMCR/BMSR/reg26/reg31;
-   (d) disable EEE via MMD3 `0x805d=0x1000`, MMD7 `0x3c=0`;
-   (e) read module 88E1111 copper reg1/BMCR/advert and Archer link state
-   after each step. This isolates whether the QCA PHY4 side alone is blocking
-   link.
-2. **Package/PSGMII sequence test** (boot-time only, dead-man armed): add
-   RouterOS sequence from section 2.2.1/2.2.2 to a test image's qca807x
-   package init (or early boot script before interfaces) and check PHY4
-   link/reg26 and Archer port. Bisect: first PHY5 reset/0x1a and PSGMII MMIO
-   writes (`0x1b4=0x2200`, `0x288=0x8380`), then per-PHY packet calibration
-   (`MMD7 0x8028/0x8021/0x8020/0x8029/0x8062` and `0x802d/e/f`), then
-   debug/board tweaks. Keep PHY5 reg `0x0b` separate: read its default and
-   compare with Linux qca807x's DT-driven `0x008a`; RouterOS's clear-bits-`f0`
-   branch is skipped on `d23-dk`, so do not include it as a RouterOS d23 step.
-3. **Module 88E1111 control test**:
-   - keep `CONFIG_MARVELL_PHY` disabled/unbound and verify whether host fix
-     alone makes Archer copper link up (proves module defaults sufficient);
-   - separately enable `kmod-phy-marvell`, read module page 0/reg27 before and
-     after probe; verify whether the generic driver switches it to SGMII and
-     whether that helps or breaks link;
-   - test a manual 88E1111 reg27 SGMII mode vs 1000BASE-X mode only against
-     the actual QCA host setting, to determine which host/line mode links.
-4. **100 Mbit/s mechanism test on a working OpenWrt link**:
-   force Archer WAN to 100BASE-TX full only (procedure in diagnostics doc),
-   verify ARP/L2 traffic, then measure rather than infer the host side: read
-   QCA8072 PHY4 BMSR (`reg1`), media-select/status (`reg26`), module copper and
-   fiber pages, and if possible determine the actual QCA serial rate/media
-   (1000BASE-X vs 100BASE-FX/SGMII-like). Repeat at 1 Gbit/s and with a known
-   1000BASE-X fiber module/loopback. Do not use the RouterOS `1Gbps` monitor
-   field as evidence; it is software-forced. If QCA PHY4 reports a 100 Mbit/s
-   media-link mode, mechanism 2 (host-side 100M) is active; if it reports
-   1000BASE-X while copper is 100M, mechanism 1 or a vendor host mode is
-   active.
-5. **TX-disable polarity test**: compare GPIO27 electrical level under
-   RouterOS-equivalent states and under OpenWrt active-high vs active-low
-   configuration; check module presence/EEPROM and copper link with each.
-6. **Fiber 1000BASE-X validation** (independent of copper module): insert a
-   known 1000BASE-X fiber SFP with optical loopback, test RouterOS-style
-   `reg31=0x0503` vs OpenWrt `0x0533` and MMD7 `0x807e` off/on; this
-   validates the QCA8072 combo SerDes path separately from the copper module.
-7. **RouterOS live capture (read-only) if ever available**: read running
-   `/proc/device-tree/compatible`, switch revision register 0, PHY4/PHY5
-   registers (including PHY5 reg0x0b and `phy+0xc8` if accessible), PSGMII
-   MMIO `0x1b4/0x288`, GPIO27 raw level, and module 88E1111 registers under
-   RouterOS to resolve items 1–10 without inference.
+1. **Fiber 1000BASE-X module validation** (independent of copper module):
+   insert a known 1000BASE-X fiber SFP with optical loopback/far end and
+   confirm stock qca807x acceptance, PHY4 link, and bidirectional traffic;
+   optionally compare RouterOS reference behavior.
+2. **Physical hotplug removal/reinsertion**: remove and reinsert the copper
+   module while link is up/down; capture `/sys/kernel/debug/gpio` (GPIO27),
+   SFP core `rx_los`/module-present state, EEPROM re-read, and link recovery.
+3. **RouterOS live read-only capture if ever available**: read
+   `/proc/device-tree/compatible`, determine whether the QCOM branch executes
+   (PHY4/PHY5 regs, PSGMII MMIO `0x1b4/0x288=0x8380`, MMD7 `0x8028`, PHY5
+   reg0x0b), switch revision register 0, and GPIO27 raw state. This resolves
+   RouterOS parity open items only; hardware validation already shows OpenWrt
+   needs none of the QCOM/RouterOS-specific writes for this copper module.
+4. **100 Mbit/s detailed measurement**: during the forced-100 Mbit/s copper
+   test, capture QCA PHY4 BMSR/`reg26`/`reg31`, module copper/fiber page
+   registers, and the ~2 s host link-down/up transient to document module-side
+   rate-adaptation details. Basic 100 Mbit/s operation and host 1 Gbps
+   behavior are already verified (section 7).
 
 ---
 
-## 7. Summary — key register sequence and OpenWrt requirements
+## 7. Hardware validation — OpenWrt 6.18.68 RAM boots (2026-12-24) — verified
 
-**RouterOS working sequence for the OTSFP-TX on this board (condensed;
-QCOM-branch sequence conditional on section 2.2.0):**
+Environment: NetMetal ac² with OptTech OTSFP-TX, OpenWrt 6.18.68 initramfs
+RAM boots; Archer C7 WAN port 1 link partner (forced-speed tests noted below).
+No device-unique identifiers or calibration data are recorded.
+
+### 7.1 TX_DISABLE polarity — root cause of earlier OpenWrt no-link
+
+- Earlier DTS declared `tx-disable-gpios` as `GPIO_ACTIVE_HIGH`. SFP core
+  logical `tx_disable=0` therefore drove GPIO27 physically LOW
+  (`/sys/kernel/debug/gpio`: `gpio27 out low`). `sfp1` stayed NO-CARRIER,
+  `rx_los=1`, module 88E1111 BMSR link down.
+- Changing DTS to `GPIO_ACTIVE_LOW` drives GPIO27 physically HIGH when
+  transmitter enabled and immediately makes link work: QCA8072 BMSR/`reg1`
+  link bit set, `rx_los=0`, `sfp1` 1 Gbps/full, bidirectional ping passes, zero
+  errors.
+- `ip link set sfp1 down` drives GPIO27 physically LOW and link drops;
+  `up` drives HIGH and link recovers. Conclusion: cage TX_DISABLE is
+  **active-low** (physical HIGH = enabled); RouterOS raw 1 while enabled is
+  consistent.
+
+### 7.2 Minimal driver behavior and observed registers
+
+- **Verified minimal software:** stock/upstream `qca807x` + only
+  `case PHY_INTERFACE_MODE_SGMII:` acceptance in `qca807x_sfp_insert()`
+  (original RMW `reg31` mode write, original MMD7 `0x807e` bit0 set, original
+  fiber read-status path) with DTS `GPIO_ACTIVE_LOW`.
+- Result: link 1 Gbps/full and bidirectional ping passes with zero errors.
+  `ethtool sfp1`: Speed 1000Mb/s, Duplex Full, Port FIBRE, Link partner
+  advertised 1000baseX/Full, auto-neg on, Link detected yes. `ethtool -m sfp1`
+  matches module EEPROM. Module 88E1111 remains default `reg27=0x829c`.
+- Earlier full clean-room changes (full `reg31=0x0503` write, EEPROM
+  classification, skipping MMD7 `0x807e`, EEE disable, custom wake/status,
+  RouterOS QCOM sequence) are **not required** for this copper module.
+- Minimal working OpenWrt register/log captures:
+  - PHY5 `reg0=0x005f`, `reg0x0b=0x008a`, `reg0x1a=0x3230`;
+  - PHY4 `reg31=0x0513` while linked;
+  - MMD7 `0x8028=0x001f`; `0x807e=0x0009` observed, `0x0008` also tested
+    working;
+  - `ethtool sfp1` / `ethtool -m sfp1` match module EEPROM and show
+    1 Gbps/full FIBRE link.
+
+### 7.3 PHY4 `reg31` hardware readbacks
+
+- Manual PHY4 `reg31` writes/readbacks:
+  - write `0x0503` while link down -> read `0x0533`;
+  - write `0x0503` while linked -> read `0x0513`;
+  - write `0x8500` -> read `0x8500`.
+- Conclusion: bits 4/5 are hardware/readback state bits, not simple writable
+  strap bits; OpenWrt's `0x0533` did **not** indicate a failed RMW, and
+  forcing a full `0x0503` write or clearing bits 4/5 is not required.
+
+### 7.4 100 Mbit/s copper behavior
+
+- Forcing Archer WAN PHY to 100BASE-TX full only: ping over `sfp1` still
+  passes after a ~2 s host link down/up transient; host `sfp1` reports linked
+  1 Gbps/full; module copper side renegotiates to 100 Mbit/s; restoring Archer
+  PHY to 1000 auto restores ping.
+- Experimentally confirms module-side copper negotiation while host serial
+  stays 1000BASE-X/1 Gbps, explaining RouterOS's forced 1 Gbps reporting;
+  remaining measurement details are open (section 6.1 item 4).
+
+### 7.5 Scope limits
+
+These results cover the OptTech OTSFP-TX copper module at 1 Gbit/s and 100
+Mbit/s copper. Fiber 1000BASE-X module validation, physical hotplug
+removal/reinsertion, RouterOS live FDT/QCOM-branch behavior, and detailed
+100 Mbit/s transient register captures remain open (section 6.1).
+
+---
+
+## 8. Summary — RouterOS reference and minimal OpenWrt requirements
+
+**RouterOS reference sequence for the OTSFP-TX on this board (condensed;
+QCOM-branch sequence conditional on section 2.2.0; not required for the
+OpenWrt minimal copper link):**
 
 1. Port map: switch port 5 / PHY addr 4 = `sfp1` (flags SFP), switch port 4 /
    PHY addr 3 = `ether1`; SFP GPIOs 27/24/25 and i2c-gpio adapter 0
@@ -1195,10 +1210,12 @@ QCOM-branch sequence conditional on section 2.2.0):**
      `0x288=0x8380`; per-port PHY init (debug-port writes, reg4=`0x11e1`,
      BMCR=`0x0800` power-down).
    - `phy_setup` init: default all-baseT advertisement; BMCR `0x0800`.
-3. Port open (`sfp1`): TX_DISABLE raw=1; PHY4 reg31=`0x0503` (mode3 combo,
-   fiber page, bits8+10, clears strap bits4/5); QCA reset/wake (clear bit11,
-   set bit15, poll, BMCR=`0x1200`); EEE disable (MMD3 `0x805d=0x1000`, MMD7
-   `0x3c=0`); default set_settings writes PHY4 reg4/reg9 and BMCR `0x1200`.
+3. Port open (`sfp1`): TX_DISABLE raw=1 (physical HIGH = enabled active-low
+   cage); PHY4 reg31=`0x0503` full write (mode3 combo/fiber page; hardware
+   readback `0x0533` link down / `0x0513` linked — bits4/5 not writable
+   straps); QCA reset/wake (clear bit11, set bit15, poll, BMCR=`0x1200`); EEE
+   disable (MMD3 `0x805d=0x1000`, MMD7 `0x3c=0`); default set_settings writes
+   PHY4 reg4/reg9 and BMCR `0x1200`.
 4. First poll after module insertion (GPIO24=0): read EEPROM A0 (0x50) via
    `i2c_sfp_try_get`, validate checksums; EEPROM[6]&8 and PN != `SP7041-E`
    => log `set mac mode sgmii:1 100base-fx:0`; set PHY4 reg31 bit8; BMCR
@@ -1206,46 +1223,44 @@ QCOM-branch sequence conditional on section 2.2.0):**
    `!rx_los` (normal flag state); module presence is a separate status bit;
    reported speed 1000/full (100 only for 100BASE-FX hint).
 5. Module 88E1111 is never accessed over MDIO-over-I2C; it remains in its
-   power-on mode 0xC/reg27 `0x829c` and its copper page handles copper
-   negotiation. The exact host/module mechanism for 100 Mbit/s copper is open
-   (section 4); RouterOS still reports 1 Gbps/full because its status code
-   forces speed 1000 for the generic 1000BASE-T classification.
+   power-on mode `0xC`/`reg27=0x829c` and its copper page handles copper
+   negotiation. Hardware validation confirms module-side copper renegotiation
+   at 100 Mbit/s while host stays 1 Gbps/full 1000BASE-X-class after a ~2 s
+   transient (section 7); RouterOS still reports 1 Gbps/full because its
+   status code forces speed 1000. Exact internal measurement detail remains
+   open (section 6.1 item 4).
 
-**What OpenWrt needs to do:**
+**What OpenWrt needs to do (hardware-validated minimal):**
 
-- Drive the QCA8072 combo port as a generic 1000BASE-T copper-SFP-capable
-  fiber port (mode 3, fiber page, `reg31=0x0503` with strap bits 4/5 cleared),
-  not reject SGMII-selected modules, and not require SGMII-only behavior.
-- Perform the QCA8072 package/PSGMII reset/calibration/wake sequence (or a
-  hardware-proven subset) at boot and on port enable/disable, including PHY5
-  `reg0` pulse/`reg0x1a`, PSGMII MMIO `0x1b4=0x2200`/`0x288=0x8380`,
-  per-PHY packet-loopback calibration/MMD7 sequence, PHY4 BMCR
-  `0x1200`/`0x0800`, and EEE disable (MMD3 `0x805d=0x1000`, MMD7
-  `0x3c=0`). Verify whether RouterOS actually executes the QCOM branch
-  (section 2.2.0).
-- Read/poll module presence/LOS GPIOs and EEPROM (A0 via I2C 0x50; A2 via
-  0x51 if byte `0x5c` bit 6 set), apply the generic 1000BASE-T classification
-  (`100base-fx=0`, bit8 set), report link from PHY4 BMSR cleared on LOS
-  (module presence as separate status; optionally force down if absent), and
-  report full-duplex 1000 (or 100 for 100FX hint). Determine by hardware test
-  what host rate actually occurs during 100 Mbit/s copper operation.
-- Leave the module 88E1111 unconfigured (or keep any Marvell driver's chosen
-  interface mode consistent with the host QCA mode), and validate with
-  hardware whether the remaining reg31 bits 4/5, MMD7 `0x807e`, package
-  calibration, PHY5 reg0x0b (vs DT `<300>`), PSGMII 0x288 and TX_DISABLE
-  polarity differences are required.
+1. Board DTS: set `tx-disable-gpios` to **`GPIO_ACTIVE_LOW`** (cage TX_DISABLE
+   is active-low; physical HIGH = enabled). Keep `mod-def0` GPIO24 active-low,
+   `rx_los` GPIO25 active-high, no `tx-fault`, I2C EEPROM at 0x50/0x51.
+2. Driver: accept the `PHY_INTERFACE_MODE_SGMII`-selected 1000BASE-T SFP in
+   `qca807x_sfp_insert()` (add `case PHY_INTERFACE_MODE_SGMII:` alongside
+   1000BASEX/100BASEX) or equivalent. This single change plus DTS polarity
+   links 1 Gbps/full and passes bidirectional traffic with zero errors.
+3. Use stock in-tree `qca8k-ipq4019` + `qca807x` package init and stock
+   phylink/SFP core/status; leave module 88E1111 unbound/default
+   (`reg27=0x829c`). Do **not** require RouterOS full `reg31=0x0503` write,
+   EEPROM classification, skipping MMD7 `0x807e`, EEE disable, custom wake/
+   status, RouterOS QCOM PSGMII/calibration sequence, or module PHY config.
+4. Validate link down/up (`ip link`) toggles GPIO27 low/high and recovers;
+   100 Mbit/s copper works via module negotiation while host reports
+   1 Gbps/full. Fiber 1000BASE-X module validation and physical hotplug
+   removal/reinsertion remain open (section 6.1).
 
 ---
 
-## Follow-up verification summary (this revision)
+## Disassembly verification summary (prior offline pass)
 
 - `qcom,ipq4019` check: exact literal/call relocations confirmed in both
   `ath8327_reset` and `ath8327_start`; no QCA807x init exists outside the
   `ath8327_reset` QCOM branch. Open item narrowed to runtime FDT/kernel alias
   vs generic-branch sufficiency.
 - PHY4 reg `0x1f`: confirmed only three writers (reset full `0x8500`, enable
-  full `0x0503`, insertion RMW bit8); bits 4/5 (`0x30`) are the exact
-  difference from OpenWrt's `0x0533`.
+  full `0x0503`, insertion RMW bit8); bits 4/5 difference from OpenWrt's
+  `0x0533` is hardware readback state (section 7.3), not a failed writable
+  strap clear.
 - PHY5 reg `0x0b` clear-bits-`f0` is board-gated and **skipped on d23-dk**;
   RouterOS ignores the OpenWrt DTB's `qcom,tx-drive-strength-milliwatt=<300>`,
   and the `<300>` property comes from inherited `qcom-ipq4019.dtsi`, not the
@@ -1254,5 +1269,5 @@ QCOM-branch sequence conditional on section 2.2.0):**
   MDIO broadcast-write control (bit15 enable toggled `0x801f`→`0x001f`) of
   the QCOM-branch packet-loopback calibration, which runs on PHY0..4 if the
   QCOM branch is taken.
-- Corrected PSGMII MMIO `0x288` back to `0x8380` for d23-dk (`0x8580` belongs
-  to the other named board branches).
+- PSGMII MMIO `0x288=0x8380` for d23-dk (`0x8580` belongs to the other named
+  board branches).

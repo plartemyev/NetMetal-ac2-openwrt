@@ -310,12 +310,16 @@ metadata is correct.
       (`CONFIG_MARVELL_PHY` off). Investigating the 100 Mbit/s RouterOS
       behaviour, module PHY mode/init and QCA8072 SerDes setup remains open;
       fiber-module test required for the 1000BASE-X path
-      (`docs/sfp-openwrt-research.md`). Offline RouterOS firmware RE and a
-      clean-room candidate patch are complete
-      (`docs/sfp-routeros-behavior-spec.md`,
-      `docs/sfp-cleanroom-implementation.md`,
-      `patches/openwrt-0002-ipq40xx-add-QCA8072-copper-SFP-support.patch`);
-      RAM hardware test of that candidate remains pending.
+      (`docs/sfp-openwrt-research.md`). Offline RouterOS firmware RE
+      (`docs/sfp-routeros-behavior-spec.md`) and clean-room implementation
+      (`docs/sfp-cleanroom-implementation.md`) resolved the copper issue: the
+      cage TX_DISABLE GPIO27 is active-low, so the DTS polarity fix plus
+      `PHY_INTERFACE_MODE_SGMII` acceptance in `qca807x_sfp_insert()` is
+      sufficient (`patches/openwrt-0002-ipq40xx-add-QCA8072-copper-SFP-support.patch`).
+      RAM-validated on the clean build: `sfp1` 1 Gbps/full with bidirectional
+      traffic and zero errors, forced 100 Mbit/s copper traffic while host
+      reports 1 Gbps/full, and `sfp1` down/up recovery; module 88E1111 stays
+      unbound/default. `iperf3` and physical hotplug remain to be measured.
 - [ ] Fiber-mode validation with the 1000BASE-X module + optical loopback:
       link up (disable 1000BASE-X autoneg if the loopback link stalls),
       DDMI via `ethtool -m`, LOS toggles when the loopback is pulled,
@@ -336,9 +340,9 @@ RAM. 2026-12-22 RAM bring-up: probing/control baseline passes; Ethernet link
 and ping pass, both Wi-Fi radios load per-board BDFs (AP/association testing
 still pending), modem enumerates and answers AT/MBIM control; no new kernel
 patches. RouterOS baseline confirms the copper SFP module works at 1 Gbps
-(`docs/sfp-routeros-diagnostics.md`); the first OpenWrt `qca807x` fallback
-test accepted but did not link the copper module, and fiber loopback remains
-pending.
+(`docs/sfp-routeros-diagnostics.md`); the copper SFP was later RAM-validated
+with the minimal polarity + SGMII-acceptance fix (above), and fiber loopback
+remains pending.
 
 ### Phase 5 — Flash and validate
 
@@ -554,17 +558,16 @@ eSIM:
   assumed from upstream hAP ac³; UART controller initialises).
 - Physical LED-to-label mapping and reset button/failsafe behaviour.
 - USB-A controller assignment (expected `usb2@6000000`) and device test.
-- SFP 1000BASE-X fiber-module validation and OpenWrt `qca807x` support for
-  copper 1000BASE-T (SGMII-labelled) SFP modules; RouterOS baseline works at
-  1 Gbit/s and with a forced 100 Mbit/s copper link
-  (`docs/sfp-routeros-diagnostics.md`), but the first OpenWrt fallback RAM
-  test accepted the module and stayed link-down; module 88E1111/host-mode and
-  QCA8072 SerDes initialization remain open
-  (`docs/sfp-openwrt-research.md`). Offline RE spec and clean-room candidate
-  patch now exist (`docs/sfp-routeros-behavior-spec.md`,
-  `docs/sfp-cleanroom-implementation.md`); hardware test of the candidate
-  and confirmation of the open RouterOS QCOM-branch/100 Mbit/s questions
-  remain pending.
+- SFP 1000BASE-X fiber-module validation and physical hotplug removal/
+  reinsertion. Copper 1000BASE-T operation is RAM-validated at 1 Gbps/full
+  with bidirectional traffic, forced 100 Mbit/s copper renegotiation, and
+  down/up recovery using the active-low TX_DISABLE DTS fix plus one-case
+  `qca807x` SGMII acceptance
+  (`docs/sfp-routeros-behavior-spec.md`,
+  `docs/sfp-cleanroom-implementation.md`); the earlier OpenWrt no-link was
+  caused by active-high `tx-disable-gpios` holding the module transmitter
+  disabled. RouterOS live FDT/QCOM-branch details and iperf3 throughput
+  remain open; module 88E1111 is intentionally left unbound/default.
 - LTE data session, APN/PIN handling and throughput; EP06 `03A08` eSIM
   behaviour with a physical eUICC; is `04A22+` mandatory?
 - Flash install, 10 cold boots, sysupgrade/failsafe, Netinstall recovery.
@@ -614,3 +617,4 @@ eSIM:
 | 2026-12-23 | Offline SFP research (`docs/sfp-openwrt-research.md`): QCA8072 PSGMII combo mode only supports 1000BASE-X/100BASE-FX (SGMII only in unusable QSGMII+SGMII option 3); module must fall back to 1000BASE-X at 1 Gbps. Built test-only RAM initramfs (not hardware-tested) with candidate `qca807x` fallback patch and `ethtool`; hardware RAM test pending. |
 | 2026-12-24 | Hardware test: RouterOS linked the copper SFP at 100 Mbit/s when Archer WAN PHY was forced to 100BASE-TX and passed ARP; OpenWrt test image accepted the SGMII-selected module but `sfp1` stayed no-carrier. Module contains unbound Marvell 88E1111 (`0x01410cc2`); manual register matrices failed. QCA package mode 4 broke `ether1`; a runtime PSGMII control-PHY reset dropped management and required a power cycle. Netboot server stopped before recovery so NAND RouterOS boots next. |
 | 2026-12-24 | Offline isolated RE of RouterOS 7.25.2 modules produced `docs/sfp-routeros-behavior-spec.md`: RouterOS never accesses the module 88E1111; it full-writes QCA8072 PHY4 reg `0x1f` to `0x0503`, never sets MMD7 `0x807e`, uses EEPROM-based copper/100FX classification, and has a conditional QCOM package/PSGMII calibration path whose live branch remains open. Fresh clean-room implementation session produced `patches/openwrt-0002-ipq40xx-add-QCA8072-copper-SFP-support.patch` and `docs/sfp-cleanroom-implementation.md`; checkpatch and ARM compile pass, hardware RAM test pending. |
+| 2026-12-24 | Hardware RAM validation found OpenWrt's remaining blocker: cage TX_DISABLE on GPIO27 is physically active-low, so `GPIO_ACTIVE_HIGH` held the module TX disabled. DTS changed to `GPIO_ACTIVE_LOW` in the board patch; clean-room kernel patch trimmed to the minimal `case PHY_INTERFACE_MODE_SGMII:` in `qca807x_sfp_insert()`. Clean full rebuild validated: `sfp1` links 1 Gbps/full, bidirectional ping and counters clean, forced 100 Mbit/s copper traffic passes with host at 1 Gbps/full, `sfp1` down/up toggles GPIO27 and recovers; RouterOS restored; fiber loopback/hotplug still pending. |

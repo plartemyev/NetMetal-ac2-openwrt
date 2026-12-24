@@ -84,11 +84,14 @@ The port keeps reverse engineering and implementation separated:
      patches/captures, vendor binaries and vendor DTS text.
    - Outputs: `patches/openwrt-0002-ipq40xx-add-QCA8072-copper-SFP-support.patch`
      (adds kernel patch `713-net-phy-qca807x-support-copper-SFP-modules.patch`)
-     and `docs/sfp-cleanroom-implementation.md`.
+     and `docs/sfp-cleanroom-implementation.md`; board patch updated with the
+     hardware-verified active-low `tx-disable-gpios`.
    - Validation: inner and outer patches pass `checkpatch.pl --strict
-     --no-tree --no-signoff`; modified `qca807x.c` compiles cleanly as an ARM
-     object with target `-Werror` flags; outer patch applies cleanly to the
-     snapshot with board-support changes. Hardware RAM validation pending.
+     --no-tree --no-signoff`; clean full snapshot build succeeded and RAM
+     boot on 2026-12-24 validated 1 Gbps/full SFP link, bidirectional traffic
+     with zero errors, forced 100 Mbit/s copper traffic, and `sfp1` down/up
+     recovery. Router returned to RouterOS with no flash writes; fiber
+     1000BASE-X loopback and physical hotplug remain pending.
 
 ## Current clean-room deliverables
 
@@ -103,14 +106,16 @@ The port keeps reverse engineering and implementation separated:
   — clean-room OpenWrt implementation (Phase 2/3 code; RAM-validated on
   2026-12-22, flash boot pending).
 - `patches/openwrt-0002-ipq40xx-add-QCA8072-copper-SFP-support.patch` —
-  clean-room copper-SFP kernel patch (compile/checkpatch validated, hardware
-  test pending).
+  clean-room copper-SFP kernel patch (minimal `qca807x` SGMII acceptance;
+  clean-build RAM-validated 1 Gbps copper link/traffic, 100 Mbit/s copper,
+  down/up recovery).
 
 ## Hardware verification still required
 
 RAM bring-up validated the probing/control baseline (including LTE modem
-enumeration and MBIM caps), but physical UART console pinout, LED-to-label
-mapping, reset button/failsafe behaviour, USB-A device enumeration, SFP
-fiber 1000BASE-X loopback, LTE data/eSIM, sysupgrade and flash boot/cold-boot
-testing remain for the next maintenance steps. No flash write has been done
-yet.
+enumeration and MBIM caps) and copper SFP operation (1 Gbps/full, traffic,
+forced 100 Mbit/s copper, down/up recovery). Physical UART console pinout,
+LED-to-label mapping, reset button/failsafe behaviour, USB-A device
+enumeration, SFP fiber 1000BASE-X loopback, physical SFP hotplug, LTE
+data/eSIM, sysupgrade and flash boot/cold-boot testing remain for the next
+maintenance steps. No flash write has been done yet.

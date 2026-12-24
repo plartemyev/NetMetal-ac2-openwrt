@@ -83,7 +83,7 @@ index 29f77ab9..8b50e68b 100644
  	mikrotik,wap-ac-lte|\
 diff --git a/target/linux/ipq40xx/dts/qcom-ipq4019-netmetal-ac2.dts b/target/linux/ipq40xx/dts/qcom-ipq4019-netmetal-ac2.dts
 new file mode 100644
-index 00000000..8b08a324
+index 00000000..1ed72ad4
 --- /dev/null
 +++ b/target/linux/ipq40xx/dts/qcom-ipq4019-netmetal-ac2.dts
 @@ -0,0 +1,366 @@
@@ -127,7 +127,7 @@ index 00000000..8b08a324
 +	sfp: sfp {
 +		compatible = "sff,sfp";
 +		i2c-bus = <&sfp_i2c>;
-+		tx-disable-gpios = <&tlmm 27 GPIO_ACTIVE_HIGH>;
++		tx-disable-gpios = <&tlmm 27 GPIO_ACTIVE_LOW>;
 +		mod-def0-gpios = <&tlmm 24 GPIO_ACTIVE_LOW>;
 +		los-gpios = <&tlmm 25 GPIO_ACTIVE_HIGH>;
 +	};

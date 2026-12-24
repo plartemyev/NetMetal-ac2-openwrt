@@ -184,25 +184,34 @@ An isolated offline RE session analyzed the RouterOS 7.25.2 `ath8327.ko` /
 sanitized behavioral specification is `docs/sfp-routeros-behavior-spec.md`.
 Key results: RouterOS does not initialize or access the module 88E1111 over
 MDIO-over-I2C; it reads the SFP EEPROM only to classify copper/100FX modules,
-full-writes QCA8072 PHY4 `reg 0x1f` to `0x0503` (clearing the `0x0030` strap
-bits left set in the earlier OpenWrt fallback), never sets MMD7 `0x807e`, and
-has a larger conditional QCOM package/PSGMII calibration path whose live
-branch remains open. A fresh clean-room session then produced
-`patches/openwrt-0002-ipq40xx-add-QCA8072-copper-SFP-support.patch` and
-`docs/sfp-cleanroom-implementation.md`; the patch passes checkpatch and ARM
-compile checks, but RAM hardware validation is still pending.
+never sets MMD7 `0x807e`, and has a larger conditional QCOM package/PSGMII
+calibration path whose live branch remains open. RAM hardware testing then
+identified the actual OpenWrt blocker: cage TX_DISABLE on GPIO27 is
+physically active-low, so `GPIO_ACTIVE_HIGH` held the module transmitter
+disabled. With `tx-disable-gpios` set to `GPIO_ACTIVE_LOW` and only
+`case PHY_INTERFACE_MODE_SGMII:` added to `qca807x_sfp_insert()`, the stock
+in-tree driver links at 1 Gbps/full, passes bidirectional traffic with zero
+errors, handles forced 100 Mbit/s copper negotiation with the host reporting
+1 Gbps/full, and recovers from `sfp1` down/up. The module 88E1111 remains
+unbound/default (`reg27=0x829c`). The minimal clean-room patch is
+`patches/openwrt-0002-ipq40xx-add-QCA8072-copper-SFP-support.patch`,
+documented in `docs/sfp-cleanroom-implementation.md`; fiber 1000BASE-X
+loopback and physical hotplug remain pending.
 
 ## Further diagnostics / next steps
 
+Copper operation is now RAM-validated as above. Remaining SFP work is fiber
+1000BASE-X loopback validation, physical hotplug, and `iperf3` throughput.
+
 1. **Resolve the 100 Mbit/s discrepancy:** determine how RouterOS makes the
-   module operate at 100 Mbit/s. Candidate mechanisms: QCA8072 combo SerDes
-   driven as SGMII by RouterOS; module 88E1111 switched to SGMII by a host
-   path; or unexpected module rate adaptation. Static analysis of RouterOS
-   `ath8327.ko`/`phy_helper.ko` shows `reg31=0x0503`, EEE disable via MMD3
-   `0x805d=0x1000` + MMD7 `0x3c=0`, a special `SP7041-E` quirk, and AN
-   restart for SFP, but no obvious MDIO-over-I2C PHY configuration; verify
-   against a live RouterOS register capture if a way to read the module/QCA
-   registers under RouterOS can be found.
+   module operate at 100 Mbit/s. OpenWrt hardware testing confirmed the
+   module itself renegotiates the copper side (ping passes with Archer WAN
+   forced to 100BASE-TX while the host stays linked/reported 1 Gbps/full).
+   Static analysis of RouterOS `ath8327.ko`/`phy_helper.ko` shows
+   `reg31=0x0503`, EEE disable via MMD3 `0x805d=0x1000` + MMD7 `0x3c=0`, a
+   special `SP7041-E` quirk, and AN restart for SFP, but no obvious
+   MDIO-over-I2C PHY configuration; exact host SerDes rate/media detail
+   remains open.
 2. **Module 88E1111 driver/config path:** test an image with
    `CONFIG_MARVELL_PHY=y` (`kmod-phy-marvell`) and inspect whether the module
    PHY binds and runs `config_init`. If the 6.18 SFP core does not initialize

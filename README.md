@@ -20,27 +20,23 @@ a merged PR to `openwrt/openwrt` and a Table of Hardware page.
   reads, GPIO, Ethernet, both Wi-Fi radios with per-board BDFs, LTE modem
   enumeration/AT/MBIM control, LEDs/keys and UART init verified. RouterOS
   baseline confirms the copper SFP module links at 1 Gbps full duplex and
-  passes traffic (`docs/sfp-routeros-diagnostics.md`); in-tree qca807x still
-  rejects it (SGMII vs 1000BASEX/100BASEX), and fiber 1000BASE-X validation
-  remains pending. Physical LED/button/UART/USB-A checks and flash install
-  pending.
-- **SFP copper bring-up research: hardware-tested** (2026-12-24) — RouterOS
-  also passes traffic with a forced 100 Mbit/s copper link; the OpenWrt
-  `qca807x` SGMII-selected-module fallback test image accepts the module but
-  no link comes up. The module contains an unbound Marvell 88E1111 (module PHY
-  ID `0x01410cc2`); host-mode/module initialization and QCA8072 SerDes setup
-  remain open, and fiber 1000BASE-X validation is still pending
+  passes traffic (`docs/sfp-routeros-diagnostics.md`); the copper SFP issue
+  was later resolved (next bullet), while fiber 1000BASE-X validation remains
+  pending. Physical LED/button/UART/USB-A checks and flash install pending.
+- **SFP copper bring-up: RAM hardware-validated** (2026-12-24) — isolated
+  offline RE of RouterOS 7.25.2 `ath8327.ko`/`phy_helper.ko` produced the
+  sanitized behavioral spec `docs/sfp-routeros-behavior-spec.md` (RouterOS
+  leaves the module 88E1111 untouched; cage `TX_DISABLE` on GPIO27 is
+  physically active-low). The clean-room implementation fixed the DTS
+  `tx-disable-gpios` polarity and added only SGMII acceptance to
+  `qca807x_sfp_insert()` (`patches/openwrt-0002-ipq40xx-add-QCA8072-copper-SFP-support.patch`,
+  `docs/sfp-cleanroom-implementation.md`). RAM-validated on the clean build:
+  `sfp1` links at 1 Gbps/full, bidirectional traffic passes with zero errors,
+  forced 100 Mbit/s copper renegotiation still passes traffic with the host
+  at 1 Gbps, and `sfp1` down/up toggles TX_DISABLE and recovers; the module
+  88E1111 stays unbound/default (`reg27=0x829c`). Fiber 1000BASE-X loopback
+  and physical hotplug validation remain pending
   (`docs/sfp-openwrt-research.md`).
-- **RouterOS copper-SFP firmware RE + clean-room implementation: complete
-  offline, hardware test pending** (2026-12-24) — isolated offline RE of
-  RouterOS 7.25.2 `ath8327.ko`/`phy_helper.ko` produced the sanitized
-  behavioral spec `docs/sfp-routeros-behavior-spec.md` (RouterOS leaves the
-  module 88E1111 untouched, full-writes QCA8072 PHY4 `reg 0x1f = 0x0503`,
-  never sets MMD7 `0x807e`, and has a conditional package/PSGMII calibration
-  path). A fresh clean-room session produced
-  `patches/openwrt-0002-ipq40xx-add-QCA8072-copper-SFP-support.patch` and
-  `docs/sfp-cleanroom-implementation.md`; patch checkpatch/compile pass, RAM
-  hardware validation pending.
 - **Verdict: feasible, but not supported by OpenWrt upstream today.**
 
 OpenWrt has no NetMetal ac² board DTS or device entry. The work is a board
@@ -94,7 +90,7 @@ SIM data are deliberately omitted.
 | `docs/sfp-cleanroom-implementation.md` | Clean-room copper-SFP implementation notes and hardware test plan |
 | `docs/clean-room.md` | Clean-room separation record and deliverables |
 | `patches/openwrt-0001-ipq40xx-add-support-for-MikroTik-NetMetal-ac2.patch` | Clean-room OpenWrt snapshot board-support patch |
-| `patches/openwrt-0002-ipq40xx-add-QCA8072-copper-SFP-support.patch` | Clean-room QCA8072 copper-SFP kernel patch (hardware test pending) |
+| `patches/openwrt-0002-ipq40xx-add-QCA8072-copper-SFP-support.patch` | Clean-room QCA8072 copper-SFP kernel patch (1 Gbps copper RAM-validated) |
 
 ## Ground rules
 
