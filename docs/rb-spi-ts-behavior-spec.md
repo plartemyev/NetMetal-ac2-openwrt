@@ -2,7 +2,10 @@
 
 Offline reverse-engineering output for the MikroTik NetMetal ac²
 (`RBD23UGS-5HPacD2HnD`) board sensor on SPI chip-select 1, plus 2026-12-24
-OpenWrt 6.18.68 RAM-boot hardware validation. Scope: the SPI framing,
+OpenWrt 6.18.68 RAM-boot hardware validation; updated 2026-12-25 to match
+the submission-review resolution (VBATT channel omitted, finalized DT
+property name, SPI clock limit and VAUX calibration comparison procedure).
+Scope: the SPI framing,
 command set, raw sample format, channel mapping, scaling and shared-bus
 constraints needed for an independent hwmon-only driver. No vendor source
 is available or reproduced; constants and framing are behavioural facts
@@ -39,6 +42,9 @@ Addresses below are section-relative `.text` addresses; file offset is
 - RouterOS `ts.ko` registers a SPI driver whose of-match table carries both
   `rb-spi-ts` and `rb2011-spi-ts`; the same driver also implements the
   RB2011 touchscreen/LCD/misc `/dev/ts` interface (out of scope here).
+  The clean-room binding documents only the vendor-prefixed
+  `mikrotik,rb-spi-ts` compatible; legacy strings are intentionally
+  unsupported and `rb2011-spi-ts` is unverified.
 - The sensor shares MISO with the boot flash. Holding GPIO45 low keeps CS1
   asserted and corrupts every flash read; GPIO45 must be driven high
   (deselected) whenever the sensor is not being addressed. On OpenWrt the
@@ -49,7 +55,10 @@ Addresses below are section-relative `.text` addresses; file offset is
 - SPI mode: mode 0 (`CPOL=0`, `CPHA=0`), 8-bit words, MSB first; the vendor
   driver does not override `spi_device` mode/bits_per_word, and DTS specifies
   none (**verified** disassembly + hardware). 1 MHz is the DTB limit;
-  hardware validation ran at 1 MHz.
+  hardware validation ran at 1 MHz. The clean-room binding requires
+  `spi-max-frequency` and limits it to the ADS7846/TSC2046 2.5 MHz maximum;
+  the driver rejects missing or higher clocks (**verified** in schema/
+  compile/static checks only; hardware validation ran at 1 MHz).
 
 ## 2. Protocol and framing
 
@@ -117,15 +126,30 @@ Raw 12-bit counts observed on the target (1 MHz, mode 0; values jitter by
 | TEMP0 (`0x86`) | `1061..1065` | differential temperature pair |
 
 RouterOS `/system health` displayed `voltage 50.5 V` and `temperature
-12..16 C` around the test runs (50.4 V / 12–13 C at the final restore). The
+12..16 C` around the test runs (50.4–50.5 V and 12–15 C across the
+2026-12-24 runs; 50.4 V / 12–13 C at the earlier final restore). The
 temperature raw pair gives 10.2–13.1 °C with the vendor formula below (one
 count ≈1.445 °C, so instantaneous raw reads step by ~1.4 °C; RouterOS
-applies a hysteresis filter, section 4). On the final RAM validation,
-scaled VAUX read 50448–50476 mV and the differential temperature read
-10220–11665 m°C while RouterOS reported 50.4 V / 12–13 C; the VBATT channel
-read 0 throughout. The 2026-12-24 hardware validation confirmed the
-single-channel ADS7846 frames and all PD-bit variants below in addition to
-the vendor 9-byte batch frame.
+applies a hysteresis filter, section 4). Earlier-revision RAM validation
+with the old `in1`/`in2` ABI (`mikrotik,vaux-scale = <55 4>`) reported
+scaled VAUX 50448–50476 mV, differential temperature 10220–11665 m°C and
+VBATT 0 mV while RouterOS reported 50.4–50.5 V / 12–13 C. The reworked
+pre-follow-up revision (`in0`=VBATT, `in1`=VAUX) reported OpenWrt VAUX
+50490–50504 mV / 10.22–13.11 °C and upstream VAUX 50545–50573 mV /
+11.67–14.56 °C with RouterOS 50.4–50.5 V / 12–15 °C across runs. The
+current 2026-12-25 revision exposes VAUX as `in0` and board temperature as
+`temp1`; it was RAM-validated on 2026-12-25: OpenWrt 6.18 reported
+`in0_input` 50435–50463 mV / `temp1_input` 11665–13110 m°C and upstream
+7.5/hwmon-next reported 50504–50531 mV / 13110–14555 m°C, with RouterOS
+`/system health` 50.4–50.5 V / 14–19 °C across runs. The paired VAUX
+comparison gives implied LSB intervals 13719–13754 µV/LSB (OpenWrt) and
+13701–13763 µV/LSB (upstream), both containing 13750; probe-validation
+negative DTBs (3 MHz/missing `spi-max-frequency` and missing
+`mikrotik,vaux-lsb-microvolt`) failed probe as expected with no
+`rb_spi_ts` hwmon. Full procedure/results are in
+`docs/rb-spi-ts-ram-test-plan.md`. The 2026-12-24 hardware validation
+confirmed the single-channel ADS7846 frames and all PD-bit variants below
+in addition to the vendor 9-byte batch frame.
 
 ## 4. Scaling and hwmon attributes
 
@@ -143,9 +167,23 @@ writes `100 * num` into `.data+0x6c`/`0x74` and `den` into
 `.data+0x70`/`0x78`. The vendor maximum/default scale is board-calibrated.
 On this board VBATT is zero; VAUX raw 3675–3680 corresponds to RouterOS
 50.5 V, i.e. ≈13.75 mV/count (`55/4` mV per LSB) (**derived** from raw +
-RouterOS health; exact hcfg integer pair is **open**). The clean-room driver
-uses a DT rational scale property (default 1/1) and the board DTS supplies
-`mikrotik,vaux-scale = <55 4>`.
+RouterOS health; exact hcfg integer pair is **open**). RouterOS displays
+voltage in 0.1 V steps, so a displayed value has about ±0.05 V (≈3.6 LSB)
+rounding uncertainty, while ADC readings jitter by ±1–3 LSB. The
+clean-room driver uses a required unit-bearing DT property
+`mikrotik,vaux-lsb-microvolt` (`13750` on NetMetal ac²; no default
+raw-count-as-mV behavior); the binding requires the value to be derived
+from board measurements. There is no existing `-lsb-microvolt` precedent
+in mainline DT bindings. The 2026-12-25 RAM revalidation recorded paired
+RouterOS `/system health` and hwmon VAUX readings before/after the RAM
+boots: hwmon 50435–50463 mV (raw ≈3668–3670) / 50504–50531 mV (raw
+≈3673–3675) vs RouterOS 50.4–50.5 V, giving implied 13719–13754 and
+13701–13763 µV/LSB intervals that both contain 13750 µV/LSB within the
+0.1 V display and 1–3 LSB jitter uncertainty. The earlier abandoned rational
+`mikrotik,vbatt-scale`/`mikrotik,vaux-scale` design is not used. The
+initial driver does not expose VBATT because it is unconnected on tested
+boards and its scaling has not been verified on battery-connected
+hardware; it can be added later for a verified battery-connected variant.
 
 ### 4.2 Temperature scaling — verified
 
@@ -157,7 +195,9 @@ millidegrees Celsius:
 Constants: `movw r1, #0x5a5` (1445) and literal `0xfffbd598` (-273000);
 `mla r2, r1, r3, r2` with `r3 = TEMP1 - TEMP0`. Each raw count difference is
 therefore 1.445 °C. Hardware validation reproduced this formula (10.2–13.1
-°C raw, matching the 14–16 °C RouterOS health range within noise/ambient).
+°C raw in the pre-follow-up OpenWrt run, 11.7–14.6 °C upstream; RouterOS
+health reported 12–16 °C around the runs with its own hysteresis/filtering;
+1.445 °C/LSB quantization and ±1–3 LSB jitter explain the range).
 
 ### 4.3 Vendor hwmon attribute set and filtering
 
@@ -169,9 +209,10 @@ made visible from DT properties or legacy platform data
 It also implements a 450-jiffy cached read and a hysteresis/retry filter for
 the two temperature channels (retries raw read up to 4 times if temp channel
 changed by >3 counts; ±1 LSB steps gated by fractional accumulators). The
-clean-room driver implements only `in1_input` (VBATT), `in2_input` (VAUX)
-and `temp1_input`; no labels/limits/raw, no cache/filter, no touchscreen/LCD/
-misc `/dev/ts` code, and no RouterOS `get_hcfg()` dependency.
+clean-room driver exposes standard hwmon channels `in0_input`/`in0_label`
+(VAUX) and `temp1_input`/`temp1_label` (board, `"board"` label); VBATT is
+not exposed. It has no min/max/raw extras, no cache/filter, no
+touchscreen/LCD/misc `/dev/ts` code, and no RouterOS `get_hcfg()` dependency.
 
 ## 5. Shared-bus safety requirements
 
@@ -187,6 +228,13 @@ misc `/dev/ts` code, and no RouterOS `get_hcfg()` dependency.
 
 - Exact RouterOS `hcfg(25)` integer ratio for VAUX (13.75 mV/count fits
   RouterOS health within its 0.1 V display precision; exact rational is
-  **open** offline; driver makes it a DT property).
-- Whether legacy `rb2011-spi-ts` boards use different voltage dividers; the
-  DT scale properties cover them.
+  **open** offline; the driver takes it from the DT property). VAUX
+  calibration provenance: 13750 µV/LSB is consistent with RouterOS
+  `/system health` 50.4–50.5 V at raw counts 3668–3680 across runs within
+  0.1 V display resolution plus 1–3 LSB ADC jitter; 2026-12-25 paired
+  RouterOS/hwmon measurements gave implied LSB intervals 13719–13754 and
+  13701–13763 µV/LSB (both contain 13750); recorded in
+  `docs/rb-spi-ts-ram-test-plan.md`.
+- Legacy `rb2011-spi-ts` boards are unsupported/unverified; any future board
+  needs its own compatible verification and `mikrotik,vaux-lsb-microvolt`
+  value. VBATT scaling on battery-connected variants remains **open**.

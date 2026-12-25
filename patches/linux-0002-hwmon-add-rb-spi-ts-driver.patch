@@ -1,194 +1,355 @@
-From f17e8a6e1a9a64bde8a05f7bc84478999ef187c0 Mon Sep 17 00:00:00 2001
+From 8df43f18ab9941ad319baeee7d93fe3511a1c439 Mon Sep 17 00:00:00 2001
 From: Pavel Artemev <a@pavel.bz>
-Date: Thu, 24 Dec 2026 18:04:45 +0300
-Subject: [PATCH 2/2] hwmon: add MikroTik RouterBOARD SPI temperature/voltage
+Date: Thu, 24 Dec 2026 19:35:00 +0300
+Subject: [PATCH 2/2] hwmon: Add MikroTik RouterBOARD SPI temperature/voltage
  sensor
 
-Add a minimal hwmon driver for the ADS7846/TSC2046-compatible board
-sensor on MikroTik RouterBOARD devices. It reads VBATT, VAUX and the two
-temperature channels in one 9-byte SPI frame and exposes the two voltage
-inputs and differential board temperature. Touchscreen, LCD and misc
-/dev/ts functionality is intentionally not ported.
+Add a minimal hwmon driver for the ADS7846/TSC2046-compatible SPI board
+sensor on MikroTik RouterBOARD devices. One 9-byte full-duplex SPI frame
+in mode 0 reads VBATT, VAUX, TEMP1 and TEMP0; the driver exposes the VAUX
+supply voltage and the differential board temperature. VBATT is not
+exposed because it is unconnected on tested boards and its scaling has not
+been verified on battery-connected hardware. Touchscreen, LCD and misc
+/dev/ts functionality is intentionally not implemented.
+
+The existing ads7846 input driver cannot be used for this sensor-only node:
+it requires a touchscreen IRQ, pendown GPIO, vcc regulator and input
+device, and its hwmon interface exposes raw temperature channels and
+different voltage semantics. Extending it would mix board-specific hwmon
+handling into the touchscreen driver, so this driver has its own binding
+and no ti,ads7846/ti,tsc2046 fallback. The separate IIO ti-tsc2046 ADC
+driver also does not fit: it requires an interrupt and models per-channel
+IIO channels rather than the board-level differential temperature and
+supply voltage semantics.
+
+VAUX uses the board-specific mikrotik,vaux-lsb-microvolt property
+(13750 uV/LSB on NetMetal ac2, derived from RouterOS health readings:
+50.4-50.5 V at raw counts 3668-3680 across runs; RouterOS displays 0.1 V
+steps and the exact hardware divider/reference ratio has not been
+separately measured). The driver accepts only SPI_CS_HIGH among SPI mode
+bits, requires a full-duplex SPI controller, and rejects missing or
+above-2.5-MHz spi-max-frequency values (validated at 1 MHz).
+
+The sensor protocol, frame layout and scaling were validated on a MikroTik
+NetMetal ac2 in RAM boot (no flash writes) with both the OpenWrt 6.18
+functional carry and the exact upstream 7.5 merge-window/hwmon-next
+(hwmon-for-v7.5-rc1) code: in0 (VAUX) reported 50435-50463 mV (OpenWrt)
+and 50504-50531 mV (upstream) with paired RouterOS /system health
+readings 50.4-50.5 V (13750 uV/LSB implies 3668-3670 and 3673-3675 raw
+counts; implied LSB intervals 13719-13754 and 13701-13763 uV/LSB both
+contain 13750), temp1 (board) reported 11665-13110 and 13110-14555 mC
+(RouterOS 14-19 C across runs, with 1.445 C/LSB quantization and its own
+filtering), 20 read cycles without errors, and unchanged MTD hashes.
+Negative-control DTBs without the sensor node exposed no rb_spi_ts hwmon;
+probe-validation DTBs with 3 MHz spi-max-frequency, missing
+spi-max-frequency (resolved to the controller max 50 MHz) and missing
+mikrotik,vaux-lsb-microvolt each failed probe with the expected diagnostic,
+no rb_spi_ts hwmon and unchanged MTD hashes. The implementation is
+clean-room (no vendor source was copied).
+
+Untested: external divider/reference values were not independently
+measured, other RouterBOARD models/variants are not verified, and
+non-1-MHz spi-max-frequency values have not been exercised on hardware.
+
+All files in this commit were drafted with AI coding-assistant assistance
+(OpenCode, DeepSeek V4.1 Flash model); the human submitter is responsible
+for reviewing the content and certifying the DCO. Static check and hardware
+test details are in the series cover letter.
 
 Signed-off-by: Pavel Artemev <a@pavel.bz>
 ---
- drivers/hwmon/Kconfig     |  10 ++
- drivers/hwmon/Makefile    |   1 +
- drivers/hwmon/rb-spi-ts.c | 231 ++++++++++++++++++++++++++++++++++++++
- 3 files changed, 242 insertions(+)
+ Documentation/hwmon/index.rst     |   1 +
+ Documentation/hwmon/rb-spi-ts.rst |  57 ++++++
+ MAINTAINERS                       |   2 +
+ drivers/hwmon/Kconfig             |  10 ++
+ drivers/hwmon/Makefile            |   1 +
+ drivers/hwmon/rb-spi-ts.c         | 276 ++++++++++++++++++++++++++++++
+ 6 files changed, 347 insertions(+)
+ create mode 100644 Documentation/hwmon/rb-spi-ts.rst
  create mode 100644 drivers/hwmon/rb-spi-ts.c
 
+diff --git a/Documentation/hwmon/index.rst b/Documentation/hwmon/index.rst
+index cf68420..e945bff 100644
+--- a/Documentation/hwmon/index.rst
++++ b/Documentation/hwmon/index.rst
+@@ -248,6 +248,7 @@ Hardware Monitoring Kernel Drivers
+    raspberrypi-hwmon
+    raspberrypi-pmic-hwmon
+    razer_pwm_pc_fan_controller
++   rb-spi-ts
+    rtq2886b
+    sbrmi
+    sbtsi_temp
+diff --git a/Documentation/hwmon/rb-spi-ts.rst b/Documentation/hwmon/rb-spi-ts.rst
+new file mode 100644
+index 0000000..979cf39
+--- /dev/null
++++ b/Documentation/hwmon/rb-spi-ts.rst
+@@ -0,0 +1,57 @@
++.. SPDX-License-Identifier: GPL-2.0-or-later
++
++Kernel driver rb-spi-ts
++=======================
++
++Supported chips:
++
++  * MikroTik RouterBOARD SPI temperature/voltage sensor
++
++    Prefix: 'rb_spi_ts'
++
++    Addresses scanned: -
++
++    Datasheet: https://www.ti.com/lit/ds/symlink/ads7846.pdf
++
++Author:
++  - Pavel Artemev <a@pavel.bz>
++
++Description
++-----------
++
++The MikroTik RouterBOARD board sensor is an ADS7846/TSC2046-compatible
++12-bit ADC connected to the board SPI bus. The driver matches the
++``mikrotik,rb-spi-ts`` compatible string and the module is named
++``rb-spi-ts``. It reads VBATT, VAUX and the two temperature channels in one
++9-byte full-duplex SPI frame (SPI mode 0, 8-bit words, MSB first). The
++binding requires ``spi-max-frequency``; the driver rejects missing clocks
++and clocks above the 2.5 MHz ADS7846/TSC2046 maximum (tested boards use
++1 MHz). VBATT is not exposed because it is unconnected on tested boards and
++its scaling has not been verified on battery-connected hardware.
++
++This is a hwmon-only driver for a sensor-only SPI node; touchscreen, LCD
++and misc ``/dev/ts`` functionality is not implemented. The existing
++ads7846 input driver requires a touchscreen interrupt, a pendown GPIO, a
++regulator and an input device, and exposes raw temperature channels and
++different voltage semantics.
++
++The VAUX board supply voltage is scaled by the board-specific
++``mikrotik,vaux-lsb-microvolt`` property. On the tested MikroTik NetMetal
++ac2 (RBD23UGS-5HPacD2HnD) the value is 13750 microvolts per LSB
++(13.75 mV/LSB), derived from RouterOS ``/system health`` readings
++(50.4-50.5 V at raw counts 3668-3680 across runs; RouterOS displays 0.1 V
++steps); the
++exact hardware divider/reference ratio has not been separately measured.
++
++The temperature is the differential value
++``1445 * (TEMP1 - TEMP0) - 273000`` millidegrees Celsius (1.445 degrees C
++per raw LSB), without hysteresis or filtering. Invalid 0xffff conversions
++return -ENODATA. The driver requires a full-duplex SPI controller.
++
++Sysfs entries
++-------------
++
++* ``in0_input``: VAUX board supply voltage in millivolts.
++* ``in0_label``: "VAUX".
++* ``temp1_input``: Board temperature in millidegrees Celsius.
++* ``temp1_label``: "board".
+diff --git a/MAINTAINERS b/MAINTAINERS
+index 9666f36..bf62502 100644
+--- a/MAINTAINERS
++++ b/MAINTAINERS
+@@ -18874,6 +18874,8 @@ M:	Pavel Artemev <a@pavel.bz>
+ L:	linux-hwmon@vger.kernel.org
+ S:	Maintained
+ F:	Documentation/devicetree/bindings/hwmon/mikrotik,rb-spi-ts.yaml
++F:	Documentation/hwmon/rb-spi-ts.rst
++F:	drivers/hwmon/rb-spi-ts.c
+ 
+ MIN HEAP
+ M:	Kuan-Wei Chiu <visitorckw@gmail.com>
 diff --git a/drivers/hwmon/Kconfig b/drivers/hwmon/Kconfig
-index 4d852e6..1be416d 100644
+index 5d908c9..9010a35 100644
 --- a/drivers/hwmon/Kconfig
 +++ b/drivers/hwmon/Kconfig
-@@ -1918,6 +1918,16 @@ config SENSORS_RASPBERRYPI_HWMON
+@@ -2109,6 +2109,16 @@ config SENSORS_RAZER_PWM_PC_FAN_CONTROLLER
  	  This driver can also be built as a module. If so, the module
- 	  will be called raspberrypi-hwmon.
+ 	  will be called razer_pwm_pc_fan_controller.
  
 +config SENSORS_RB_SPI_TS
 +	tristate "MikroTik RouterBOARD SPI temperature/voltage sensor"
 +	depends on SPI
 +	help
-+	  If you say yes here you get support for the ADS7846-compatible
++	  If you say yes here you get support for the ADS7846/TSC2046-compatible
 +	  temperature/voltage sensor found on MikroTik RouterBOARD devices.
 +
 +	  This driver can also be built as a module. If so, the module
 +	  will be called rb-spi-ts.
 +
- config SENSORS_SA67MCU
- 	tristate "Kontron sa67mcu hardware monitoring driver"
+ config SENSORS_SL28CPLD
+ 	tristate "Kontron sl28cpld hardware monitoring driver"
  	depends on MFD_SL28CPLD || COMPILE_TEST
 diff --git a/drivers/hwmon/Makefile b/drivers/hwmon/Makefile
-index 73b2abd..9b6cc09 100644
+index f593861..68fcae0 100644
 --- a/drivers/hwmon/Makefile
 +++ b/drivers/hwmon/Makefile
-@@ -198,6 +198,7 @@ obj-$(CONFIG_SENSORS_PT5161L)	+= pt5161l.o
- obj-$(CONFIG_SENSORS_PWM_FAN)	+= pwm-fan.o
- obj-$(CONFIG_SENSORS_QNAP_MCU_HWMON)	+= qnap-mcu-hwmon.o
+@@ -219,6 +219,7 @@ obj-$(CONFIG_SENSORS_QNAP_MCU_HWMON)	+= qnap-mcu-hwmon.o
  obj-$(CONFIG_SENSORS_RASPBERRYPI_HWMON)	+= raspberrypi-hwmon.o
+ obj-$(CONFIG_SENSORS_RASPBERRYPI_PMIC) += raspberrypi-pmic-hwmon.o
+ obj-$(CONFIG_SENSORS_RAZER_PWM_PC_FAN_CONTROLLER) += razer_pwm_pc_fan_controller.o
 +obj-$(CONFIG_SENSORS_RB_SPI_TS)	+= rb-spi-ts.o
- obj-$(CONFIG_SENSORS_SA67MCU)	+= sa67mcu-hwmon.o
  obj-$(CONFIG_SENSORS_SBTSI)	+= sbtsi_temp.o
- obj-$(CONFIG_SENSORS_SBRMI)	+= sbrmi.o
+ obj-$(CONFIG_SENSORS_SCH56XX_COMMON)+= sch56xx-common.o
+ obj-$(CONFIG_SENSORS_SCH5627)	+= sch5627.o
 diff --git a/drivers/hwmon/rb-spi-ts.c b/drivers/hwmon/rb-spi-ts.c
 new file mode 100644
-index 0000000..044bbfe
+index 0000000..03328fa
 --- /dev/null
 +++ b/drivers/hwmon/rb-spi-ts.c
-@@ -0,0 +1,231 @@
+@@ -0,0 +1,276 @@
 +// SPDX-License-Identifier: GPL-2.0-or-later
 +/*
 + * Hwmon driver for the MikroTik RouterBOARD SPI temperature/voltage sensor.
 + *
-+ * The sensor is an ADS7846/TSC2046-compatible 12-bit ADC.  A single 9-byte
++ * The sensor is an ADS7846/TSC2046-compatible 12-bit ADC. A single 9-byte
 + * full-duplex transfer clocks the four single-ended conversions (VBATT, VAUX,
 + * TEMP1, TEMP0); each 16-bit big-endian response contains a 12-bit value in
 + * bits 14..3.
++ *
++ * VBATT is not exposed because it is unconnected on tested boards and its
++ * scaling has not been verified on battery-connected hardware.
++ *
++ * The hwmon core serializes accesses to the shared transfer buffers.
 + */
 +
++#include <linux/build_bug.h>
++#include <linux/cache.h>
 +#include <linux/device.h>
++#include <linux/err.h>
++#include <linux/errno.h>
 +#include <linux/hwmon.h>
-+#include <linux/math64.h>
++#include <linux/math.h>
 +#include <linux/module.h>
-+#include <linux/mutex.h>
-+#include <linux/of.h>
++#include <linux/property.h>
 +#include <linux/spi/spi.h>
 +#include <linux/unaligned.h>
 +
-+#define RB_SPI_TS_FRAME_LEN	9
-+#define RB_SPI_TS_INVALID	0xffff
++#define RB_SPI_TS_FRAME_LEN		9
++#define RB_SPI_TS_INVALID		0xffff
++/* Matches the maximum in mikrotik,rb-spi-ts.yaml. */
++#define RB_SPI_TS_LSB_UV_MAX		1000000
++/* Matches the maximum in mikrotik,rb-spi-ts.yaml (ADS7846/TSC2046 limit). */
++#define RB_SPI_TS_MAX_FREQ_HZ		2500000
++/*
++ * Vendor temperature conversion: millidegrees Celsius =
++ * 1445 * (TEMP1 - TEMP0) - 273000.
++ */
++#define RB_SPI_TS_TEMP_MILLIDEG_PER_LSB	1445
++#define RB_SPI_TS_TEMP_OFFSET_MILLIDEG	273000
++
++static_assert(SMP_CACHE_BYTES >= RB_SPI_TS_FRAME_LEN);
 +
 +struct rb_spi_ts {
 +	struct spi_device *spi;
-+	struct mutex lock; /* protect tx/rx buffers and transfer */
-+	u8 tx[RB_SPI_TS_FRAME_LEN] __aligned(4);
-+	u8 rx[RB_SPI_TS_FRAME_LEN] __aligned(4);
-+	u32 vbatt_num;
-+	u32 vbatt_den;
-+	u32 vaux_num;
-+	u32 vaux_den;
++	u32 vaux_lsb_uv;
++	u8 *tx;
++	u8 *rx;
 +};
 +
-+struct rb_spi_ts_raw {
-+	u16 vbatt;
-+	u16 vaux;
-+	u16 temp0;
-+	u16 temp1;
-+};
-+
-+static u16 rb_spi_ts_adc(const u8 *p)
++static int rb_spi_ts_adc(const u8 *p, u16 *raw)
 +{
-+	u16 raw = get_unaligned_be16(p);
++	u16 val = get_unaligned_be16(p);
 +
-+	if (raw == RB_SPI_TS_INVALID)
-+		return 0;
++	if (val == RB_SPI_TS_INVALID)
++		return -ENODATA;
 +
-+	return (raw >> 3) & 0xfff;
++	*raw = (val >> 3) & 0xfff;
++
++	return 0;
 +}
 +
-+static int rb_spi_ts_read_raw(struct rb_spi_ts *priv, struct rb_spi_ts_raw *raw)
++static int rb_spi_ts_transfer(struct rb_spi_ts *priv)
 +{
 +	struct spi_transfer xfer = {
 +		.tx_buf = priv->tx,
 +		.rx_buf = priv->rx,
 +		.len = RB_SPI_TS_FRAME_LEN,
 +	};
-+	struct spi_message msg;
-+	int ret;
 +
-+	mutex_lock(&priv->lock);
-+	spi_message_init(&msg);
-+	spi_message_add_tail(&xfer, &msg);
-+	ret = spi_sync(priv->spi, &msg);
-+	if (!ret) {
-+		raw->vbatt = rb_spi_ts_adc(&priv->rx[1]);
-+		raw->vaux = rb_spi_ts_adc(&priv->rx[3]);
-+		raw->temp0 = rb_spi_ts_adc(&priv->rx[7]);
-+		raw->temp1 = rb_spi_ts_adc(&priv->rx[5]);
-+	}
-+	mutex_unlock(&priv->lock);
-+
-+	return ret;
++	return spi_sync_transfer(priv->spi, &xfer, 1);
 +}
 +
 +static int rb_spi_ts_read(struct device *dev, enum hwmon_sensor_types type,
 +			  u32 attr, int channel, long *val)
 +{
 +	struct rb_spi_ts *priv = dev_get_drvdata(dev);
-+	struct rb_spi_ts_raw raw;
++	u16 temp0, temp1, raw;
++	u64 tmp;
 +	int ret;
-+
-+	ret = rb_spi_ts_read_raw(priv, &raw);
-+	if (ret)
-+		return ret;
 +
 +	switch (type) {
 +	case hwmon_in:
-+		if (channel == 1) {
-+			*val = div_u64((u64)raw.vbatt * priv->vbatt_num,
-+				       priv->vbatt_den);
-+		} else if (channel == 2) {
-+			*val = div_u64((u64)raw.vaux * priv->vaux_num,
-+				       priv->vaux_den);
-+		} else {
++		if (attr != hwmon_in_input || channel != 0)
 +			return -EOPNOTSUPP;
-+		}
 +		break;
 +	case hwmon_temp:
-+		/* Difference of TEMP1 and TEMP0, in millidegrees Celsius. */
-+		*val = 1445L * ((long)raw.temp1 - (long)raw.temp0) - 273000L;
++		if (attr != hwmon_temp_input || channel != 0)
++			return -EOPNOTSUPP;
 +		break;
 +	default:
 +		return -EOPNOTSUPP;
 +	}
 +
++	ret = rb_spi_ts_transfer(priv);
++	if (ret)
++		return ret;
++
++	if (type == hwmon_in) {
++		ret = rb_spi_ts_adc(&priv->rx[3], &raw);
++		if (ret)
++			return ret;
++
++		tmp = (u64)raw * priv->vaux_lsb_uv;
++		*val = DIV_ROUND_CLOSEST_ULL(tmp, 1000);
++		return 0;
++	}
++
++	ret = rb_spi_ts_adc(&priv->rx[5], &temp1);
++	if (ret)
++		return ret;
++	ret = rb_spi_ts_adc(&priv->rx[7], &temp0);
++	if (ret)
++		return ret;
++
++	*val = RB_SPI_TS_TEMP_MILLIDEG_PER_LSB *
++	       ((long)temp1 - (long)temp0) - RB_SPI_TS_TEMP_OFFSET_MILLIDEG;
++
 +	return 0;
++}
++
++static int rb_spi_ts_read_string(struct device *dev,
++				 enum hwmon_sensor_types type, u32 attr,
++				 int channel, const char **str)
++{
++	if (type == hwmon_in && attr == hwmon_in_label && channel == 0) {
++		*str = "VAUX";
++		return 0;
++	}
++
++	if (type == hwmon_temp && attr == hwmon_temp_label && channel == 0) {
++		*str = "board";
++		return 0;
++	}
++
++	return -EOPNOTSUPP;
 +}
 +
 +static umode_t rb_spi_ts_is_visible(const void *data,
 +				    enum hwmon_sensor_types type,
 +				    u32 attr, int channel)
 +{
-+	/* The driver exposes in1_input/in2_input, matching the vendor layout. */
-+	if (type == hwmon_in && channel == 0)
-+		return 0;
-+
 +	return 0444;
 +}
 +
 +static const struct hwmon_channel_info * const rb_spi_ts_info[] = {
 +	HWMON_CHANNEL_INFO(in,
-+			   HWMON_I_INPUT,	/* hidden placeholder */
-+			   HWMON_I_INPUT,	/* in1_input: VBATT */
-+			   HWMON_I_INPUT),	/* in2_input: VAUX */
-+	HWMON_CHANNEL_INFO(temp, HWMON_T_INPUT),
++			   HWMON_I_INPUT | HWMON_I_LABEL),	/* in0: VAUX */
++	HWMON_CHANNEL_INFO(temp, HWMON_T_INPUT | HWMON_T_LABEL),
 +	NULL
 +};
 +
 +static const struct hwmon_ops rb_spi_ts_hwmon_ops = {
 +	.is_visible = rb_spi_ts_is_visible,
 +	.read = rb_spi_ts_read,
++	.read_string = rb_spi_ts_read_string,
 +};
 +
 +static const struct hwmon_chip_info rb_spi_ts_chip_info = {
@@ -196,29 +357,21 @@ index 0000000..044bbfe
 +	.info = rb_spi_ts_info,
 +};
 +
-+static int rb_spi_ts_parse_scale(struct device *dev, const char *property,
-+				 u32 *num, u32 *den)
++static int rb_spi_ts_get_vaux_lsb(struct device *dev, u32 *lsb_uv)
 +{
-+	u32 scale[2];
++	const char *prop = "mikrotik,vaux-lsb-microvolt";
 +	int ret;
 +
-+	*num = 1;
-+	*den = 1;
++	if (!device_property_present(dev, prop))
++		return dev_err_probe(dev, -EINVAL, "missing %s\n", prop);
 +
-+	if (!dev_of_node(dev))
-+		return 0;
-+
-+	ret = of_property_read_u32_array(dev_of_node(dev), property, scale, 2);
++	ret = device_property_read_u32(dev, prop, lsb_uv);
 +	if (ret)
-+		return 0;	/* optional property */
++		return dev_err_probe(dev, ret, "failed to read %s\n", prop);
 +
-+	if (!scale[1]) {
-+		dev_err(dev, "%s: denominator must be non-zero\n", property);
-+		return -EINVAL;
-+	}
-+
-+	*num = scale[0];
-+	*den = scale[1];
++	if (!*lsb_uv || *lsb_uv > RB_SPI_TS_LSB_UV_MAX)
++		return dev_err_probe(dev, -EINVAL, "invalid %s = %u\n", prop,
++				     *lsb_uv);
 +
 +	return 0;
 +}
@@ -227,23 +380,55 @@ index 0000000..044bbfe
 +{
 +	struct device *hwmon_dev;
 +	struct rb_spi_ts *priv;
++	u32 vaux_lsb_uv;
 +	int ret;
 +
-+	priv = devm_kzalloc(&spi->dev, sizeof(*priv), GFP_KERNEL);
++	if (spi->mode & ~(u32)SPI_CS_HIGH)
++		return dev_err_probe(&spi->dev, -EINVAL,
++				     "unsupported SPI mode 0x%x\n", spi->mode);
++
++	if (spi->bits_per_word && spi->bits_per_word != 8)
++		return dev_err_probe(&spi->dev, -EINVAL,
++				     "unsupported word size %u\n",
++				     spi->bits_per_word);
++
++	if (spi->controller->flags &
++	    (SPI_CONTROLLER_HALF_DUPLEX | SPI_CONTROLLER_NO_RX |
++	     SPI_CONTROLLER_NO_TX))
++		return dev_err_probe(&spi->dev, -EOPNOTSUPP,
++				     "SPI controller cannot do full-duplex transfers\n");
++
++	if (!spi->max_speed_hz || spi->max_speed_hz > RB_SPI_TS_MAX_FREQ_HZ)
++		return dev_err_probe(&spi->dev, -EINVAL,
++				     "unsupported SPI frequency %u Hz\n",
++				     spi->max_speed_hz);
++
++	/* The protocol was validated at 1 MHz (see the DT binding). */
++	spi->bits_per_word = 8;
++	ret = spi_setup(spi);
++	if (ret)
++		return dev_err_probe(&spi->dev, ret, "failed to set up SPI\n");
++
++	ret = rb_spi_ts_get_vaux_lsb(&spi->dev, &vaux_lsb_uv);
++	if (ret)
++		return ret;
++
++	priv = devm_kzalloc_obj(&spi->dev, *priv);
 +	if (!priv)
 +		return -ENOMEM;
 +
 +	priv->spi = spi;
-+	mutex_init(&priv->lock);
-+
-+	ret = rb_spi_ts_parse_scale(&spi->dev, "mikrotik,vbatt-scale",
-+				    &priv->vbatt_num, &priv->vbatt_den);
-+	if (ret)
-+		return ret;
-+	ret = rb_spi_ts_parse_scale(&spi->dev, "mikrotik,vaux-scale",
-+				    &priv->vaux_num, &priv->vaux_den);
-+	if (ret)
-+		return ret;
++	priv->vaux_lsb_uv = vaux_lsb_uv;
++	/*
++	 * DMA (thus cache coherency) requires transfer buffers to live in
++	 * their own cache lines.
++	 */
++	priv->tx = devm_kzalloc(&spi->dev, SMP_CACHE_BYTES, GFP_KERNEL);
++	if (!priv->tx)
++		return -ENOMEM;
++	priv->rx = devm_kzalloc(&spi->dev, SMP_CACHE_BYTES, GFP_KERNEL);
++	if (!priv->rx)
++		return -ENOMEM;
 +
 +	priv->tx[0] = 0xa6; /* VBATT, single-ended, 12-bit */
 +	priv->tx[2] = 0xe6; /* VAUX, single-ended, 12-bit */
@@ -262,15 +447,12 @@ index 0000000..044bbfe
 +
 +static const struct of_device_id rb_spi_ts_of_match[] = {
 +	{ .compatible = "mikrotik,rb-spi-ts" },
-+	{ .compatible = "rb-spi-ts" },
-+	{ .compatible = "rb2011-spi-ts" },
 +	{ }
 +};
 +MODULE_DEVICE_TABLE(of, rb_spi_ts_of_match);
 +
 +static const struct spi_device_id rb_spi_ts_id[] = {
 +	{ "rb-spi-ts" },
-+	{ "rb2011-spi-ts" },
 +	{ }
 +};
 +MODULE_DEVICE_TABLE(spi, rb_spi_ts_id);
@@ -286,6 +468,7 @@ index 0000000..044bbfe
 +
 +module_spi_driver(rb_spi_ts_driver);
 +
++MODULE_AUTHOR("Pavel Artemev <a@pavel.bz>");
 +MODULE_DESCRIPTION("MikroTik RouterBOARD SPI temperature/voltage sensor");
 +MODULE_LICENSE("GPL");
 -- 

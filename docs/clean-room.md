@@ -137,13 +137,16 @@ The port keeps reverse engineering and implementation separated:
      (generic pending kernel patch `980-hwmon-rb-spi-ts.patch`, config,
      board DTS node/CS1/hog removal); implementation/validation record
      `docs/rb-spi-ts-cleanroom-implementation.md`.
-   - Validation (main session): checkpatch clean for driver/binding,
-     dt-validate clean for the new node, clean snapshot build, RAM boot
-     positive run (hwmon `rb_spi_ts`: in1_input 0, in2_input 50.4–50.5 V,
-     temp1_input 10.2–11.7 °C; MTD hashes unchanged across 20 read cycles;
-     GPIO45 CS1 high idle; no SPI errors), negative-control DTB boot (no
-     sensor node/hwmon, hashes unchanged, hog high) and reboot back to
-     RouterOS; no flash writes.
+   - Validation (main session, historical earlier-revision ABI): checkpatch
+     clean for driver/binding, dt-validate clean for the new node, clean
+     snapshot build, RAM boot positive run (hwmon `rb_spi_ts`: in1_input 0,
+     in2_input 50.4–50.5 V, temp1_input 10.2–11.7 °C; MTD hashes unchanged
+     across 20 read cycles; GPIO45 CS1 high idle; no SPI errors),
+     negative-control DTB boot (no sensor node/hwmon, hashes unchanged, hog
+     high) and reboot back to RouterOS; no flash writes. Current-revision
+     RAM revalidation completed 2026-12-25 (positive/negative both kernels,
+     paired RouterOS health/VAUX comparison and probe-rejection negative
+     DTBs; details in `docs/rb-spi-ts-ram-test-plan.md`).
 
 ## Current clean-room deliverables
 
@@ -167,11 +170,27 @@ The port keeps reverse engineering and implementation separated:
   implementation mapping, static checks and RAM validation evidence.
 - `patches/linux-0001-dt-bindings-hwmon-add-mikrotik-rb-spi-ts.patch` and
   `patches/linux-0002-hwmon-add-rb-spi-ts-driver.patch` — Linux upstream
-  binding + minimal hwmon driver series.
+  binding + minimal hwmon driver series, with cover letter/base-commit,
+  testing evidence and generated-content disclosure in
+  `patches/linux-0000-cover-letter-hwmon-add-mikrotik-rb-spi-ts.patch`;
+  pre-submission review findings in
+  `docs/rb-spi-ts-submission-review.md`. The 2026-12-25 fix passes drop the
+  VBATT/`in0` channel and hardcoded scaling, expose VAUX as `in0`, tighten
+  SPI mode/controller validation, require/bound `spi-max-frequency` to the
+  2.5 MHz ADS7846/TSC2046 maximum, add the IIO `ti-tsc2046` rationale and
+  record the VAUX calibration-provenance RAM comparison in
+  `docs/rb-spi-ts-ram-test-plan.md`; static checks are clean and
+  current-revision RAM validation passed on 2026-12-25 (positive/negative
+  both kernels, paired RouterOS `/system health` vs hwmon VAUX measurements
+  yielding implied LSB 13719–13754 / 13701–13763 µV/LSB, both containing
+  13750, and probe-rejection negative DTBs for 3 MHz/missing
+  `spi-max-frequency` and missing `mikrotik,vaux-lsb-microvolt`); the
+  post-7.5-rc1 rebase remains pending.
 - `patches/openwrt-0003-ipq40xx-add-rb-spi-ts-hwmon-support.patch` —
   separate OpenWrt carry patch adding generic pending kernel patch
   `980-hwmon-rb-spi-ts.patch`, config and board DTS sensor/CS1 wiring
-  (RAM-validated positive and negative control; no flash writes).
+  (RAM-validated positive/negative and probe-rejection negative DTBs on the
+  current revision 2026-12-25; compiles cleanly with W=1; no flash writes).
 
 ## Hardware verification still required
 

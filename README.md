@@ -92,8 +92,50 @@ a merged PR to `openwrt/openwrt` and a Table of Hardware page.
   10.2–11.7 °C (RouterOS 12–13 °C at the final restore); 20 hwmon read
   cycles left all six MTD hashes byte-identical, GPIO45 CS1 idled high, no
   SPI errors; negative-control DTB without the sensor node/hwmon passed;
-  RouterOS restored with `boot-device=nand-if-fail-then-ethernet`. Linux
-  upstream submission is pending (`docs/rb-spi-ts-cleanroom-implementation.md`).
+  RouterOS restored with `boot-device=nand-if-fail-then-ethernet`. The
+  values above are from the earlier/reviewed-in-hw revision. The reworked
+  series (vendor-only compatible, `mikrotik,vaux-lsb-microvolt`, hwmon
+  doc/index/MAINTAINERS, cacheline DMA buffers, device properties, no
+  private mutex) and synced OpenWrt carry were rebuilt and RAM-validated
+  positive/negative on 2026-12-24: OpenWrt 6.18.68 and exact upstream 7.5
+  merge-window/hwmon-next kernel (`a79543c`, hwmon-for-v7.5-rc1) both
+  reported (pre-follow-up channels) `in0_input` 0 (VBATT), `in1_input`
+  50.49–50.57 V and `temp1_input` 10.2–14.6 °C, 20/20 read cycles, MTD
+  hashes unchanged, GPIO45 high, watchdog active 30 s and USB logs captured;
+  negative-control DTBs showed no `rb_spi_ts`. No flash writes; RouterOS
+  restored. Further maintainer-style review rounds (first and second recorded
+  in `docs/rb-spi-ts-submission-review.md`) requested changes before posting:
+  the 2026-12-25 follow-up drops the unverified `in0`/VBATT channel and
+  exposes VAUX as `in0`, rejects all unsupported SPI mode bits and
+  `SPI_CONTROLLER_NO_RX`/`NO_TX`/half-duplex controllers, constrains the
+  binding to single-lane mode 0 and requires/bounds `spi-max-frequency` to
+  the 2.5 MHz ADS7846/TSC2046 maximum (driver rejects missing/above-maximum
+  clocks), adds the IIO `ti-tsc2046` rationale, corrects the
+  behavior-spec/commit-message evidence wording, and updates the hwmon doc,
+  cover letter, OpenWrt carry and supporting docs. Current-revision RAM
+  validation passed on 2026-12-25 (7 boots, no flash writes): OpenWrt 6.18
+  and exact upstream 7.5/hwmon-next positives reported `in0_label=VAUX`,
+  `in0_input` 50435–50463 mV / 50504–50531 mV and `temp1_label=board`,
+  `temp1_input` 11665–13110 m°C / 13110–14555 m°C with no `in1_*`/VBATT,
+  20/20 reads, MTD hashes unchanged, GPIO45 high; paired RouterOS
+  `/system health` 50.4–50.5 V / 14–19 °C gave implied LSB intervals
+  13719–13754 (OpenWrt) and 13701–13763 (upstream) µV/LSB, both containing
+  13750; negatives without sensor node exposed no hwmon, and probe
+  negatives for 3 MHz/missing `spi-max-frequency` and missing
+  `mikrotik,vaux-lsb-microvolt` failed probe with expected diagnostics.
+  Static checks on the current series are clean (checkpatch strict, `make
+  dt_binding_check` with dtschema 2026.12, dt-check-style/yamllint/
+  dt-validate including missing/3 MHz frequency diagnostics,
+  `rst2html`/`htmldocs`, sparse C=1/C=2, W=1 32-bit ARM built-in/module
+  builds, OpenWrt 6.18 W=1 compile); the cover letter with base commit,
+  testing evidence, clean-room provenance and generated-content disclosure
+  is `patches/linux-0000-cover-letter-hwmon-add-mikrotik-rb-spi-ts.patch`.
+  Plan/results: `docs/rb-spi-ts-ram-test-plan.md`,
+  `docs/rb-spi-ts-upstream-scouting.md`,
+  `docs/rb-spi-ts-cleanroom-implementation.md`. Remaining before posting
+  (after the 7.5-rc1 window, target 7.6): rebase onto post-7.5-rc1/hwmon-next,
+  regenerate the cover letter/base-commit and rerun static checks on the new
+  base.
 - **Verdict: feasible, but not supported by OpenWrt upstream today.**
 
 OpenWrt has no NetMetal ac² board DTS or device entry. The work is a board
@@ -151,12 +193,16 @@ SIM data are deliberately omitted.
 | `docs/lte-ram-validation.md` | LTE/APN/IPv6/roaming/band/cell-lock, miniPCIe power-cycle and 1 h thermal/load RAM validation |
 | `docs/rb-spi-ts-behavior-spec.md` | Clean-room RB SPI temperature/voltage sensor protocol and scaling spec |
 | `docs/rb-spi-ts-cleanroom-implementation.md` | RB SPI hwmon driver implementation and RAM validation record |
+| `docs/rb-spi-ts-upstream-scouting.md` | Upstream hwmon/DT/SPI picture, review procedures, maintainer-style review and rebased validation plan |
+| `docs/rb-spi-ts-submission-review.md` | Maintainer-style reviews (two rounds) of the prepared submission, open blockers, nits and likely maintainer questions |
+| `docs/rb-spi-ts-ram-test-plan.md` | Rebased OpenWrt 6.18 and upstream 7.5/hwmon-next RAM test plan/results, VAUX calibration comparison and probe-rejection negative DTB results |
 | `docs/clean-room.md` | Clean-room separation record and deliverables |
 | `patches/openwrt-0001-ipq40xx-add-support-for-MikroTik-NetMetal-ac2.patch` | Clean-room OpenWrt snapshot board-support patch |
 | `patches/openwrt-0002-ipq40xx-add-QCA8072-copper-SFP-support.patch` | Clean-room QCA8072 copper-SFP kernel patch (1 Gbps copper RAM-validated) |
 | `patches/openwrt-0003-ipq40xx-add-rb-spi-ts-hwmon-support.patch` | OpenWrt carry for rb-spi-ts driver/binding, config and DTS CS1/GPIO45 wiring |
-| `patches/linux-0001-dt-bindings-hwmon-add-mikrotik-rb-spi-ts.patch` | Linux upstream DT binding + MAINTAINERS patch |
-| `patches/linux-0002-hwmon-add-rb-spi-ts-driver.patch` | Linux upstream minimal hwmon driver patch |
+| `patches/linux-0000-cover-letter-hwmon-add-mikrotik-rb-spi-ts.patch` | Linux upstream series cover letter, base commit, testing evidence and generated-content disclosure |
+| `patches/linux-0001-dt-bindings-hwmon-add-mikrotik-rb-spi-ts.patch` | Linux upstream DT binding + MAINTAINERS binding entry patch |
+| `patches/linux-0002-hwmon-add-rb-spi-ts-driver.patch` | Linux upstream hwmon driver, hwmon doc/index, Kconfig/Makefile and MAINTAINERS doc/driver patch |
 
 ## Ground rules
 

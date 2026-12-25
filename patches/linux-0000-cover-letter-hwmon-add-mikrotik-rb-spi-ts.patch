@@ -1,0 +1,143 @@
+From 8df43f18ab9941ad319baeee7d93fe3511a1c439 Mon Sep 17 00:00:00 2001
+From: Pavel Artemev <a@pavel.bz>
+Date: Fri, 25 Dec 2026 10:00:00 +0300
+Subject: [PATCH 0/2] hwmon: Add MikroTik RouterBOARD SPI sensor driver
+
+This series adds a hwmon driver and DT binding for the ADS7846/TSC2046-
+compatible board sensor found on MikroTik RouterBOARD devices, tested on
+NetMetal ac2 (RBD23UGS-5HPacD2HnD).
+
+The sensor is wired as a sensor-only SPI node without touchscreen IRQ,
+pendown GPIO or regulator. A single 9-byte full-duplex SPI mode 0 frame
+reads VBATT, VAUX, TEMP1 and TEMP0. The driver exposes in0 (VAUX, scaled
+by the required board-specific mikrotik,vaux-lsb-microvolt property) and
+temp1 (differential board temperature, 1.445 C/LSB). VBATT is not exposed
+because it is unconnected on tested boards and its scaling has not been
+verified on battery-connected hardware; it can be added later for a
+verified battery-connected RouterBOARD variant. Invalid 0xffff conversions
+return -ENODATA.
+
+The binding requires spi-max-frequency and limits it to the 2.5 MHz
+ADS7846/TSC2046 maximum (tested at 1 MHz); the driver rejects missing or
+higher clocks, accepts only SPI_CS_HIGH among SPI mode bits and requires a
+full-duplex SPI controller without SPI_CONTROLLER_NO_RX/NO_TX. The binding
+constrains the node to a single data lane, mode 0, MSB-first 8-bit
+transfers.
+
+Why not extend ads7846? The existing ads7846 input driver requires a
+nonzero IRQ, pendown GPIO, vcc regulator and input device, and exposes raw
+temperature channels with different voltage semantics. Extending it would
+mix board-specific hwmon handling into the touchscreen driver and risk its
+existing ABI. The separate IIO ti-tsc2046 ADC driver also does not fit: it
+requires an interrupt and models per-channel IIO channels rather than the
+board-level differential temperature and VAUX supply semantics. The node
+uses only compatible "mikrotik,rb-spi-ts"; legacy unprefixed strings are
+not documented and no ti,ads7846/ti,tsc2046 fallback is added.
+
+The VAUX value 13750 uV/LSB was derived from RouterOS /system health
+readings (50.4-50.5 V at counts 3668-3680 across runs; RouterOS displays
+0.1 V steps, about 0.05 V rounding, and ADC readings jitter by 1-3 LSB).
+The 2026-12-25 on-hardware RAM revalidation recorded RouterOS /system
+health readings before and after the RAM boots and compared them with the
+hwmon VAUX output; observed values give implied LSB intervals 13719-13754
+(OpenWrt) and 13701-13763 (upstream) uV/LSB, both containing 13750 within
+the display/jitter uncertainty. The exact external divider/reference has
+not been separately measured, so the value is supplied as a unit-bearing
+board property rather than hard-coded or inferred from an unverified
+divider ratio. There is no existing -lsb-microvolt precedent in mainline
+DT bindings; the property remains board-specific calibration.
+
+Testing:
+
+Static checks against torvalds/linux master a79543c10b20 (still the 7.5
+merge-window snapshot as of 2026-12-25; the hwmon subtree matches
+hwmon-next/hwmon-for-v7.5-rc1 at cc857992480e):
+- checkpatch.pl --strict on both patches: 0 errors, warnings and checks.
+- make dt_binding_check (dtschema 2026.12, DT_SCHEMA_FILES for the new
+  binding), dt-doc-validate, yamllint, dt-check-style and dt-validate on
+  the binding and example: clean for the new binding. dt-validate on
+  negative DTS variants reports missing spi-max-frequency and >2.5 MHz
+  maximum diagnostics as expected. (The base snapshot has an unrelated
+  parse-ignore warning for soc/qcom/qcom,eud.yaml when rebuilding the
+  full schema.)
+- New hwmon RST checked with rst2html --halt=warning --strict and
+  make htmldocs SPHINXDIRS=hwmon (only pre-existing unrelated warnings in
+  other hwmon docs).
+- sparse 0.6.5-rc1 with C=1 (built-in and module) and C=2 (built-in), and
+  W=1 32-bit ARM cross-compile (GCC 15.3) of the driver built-in and as a
+  module: no warnings. The same W=1 ARM compile was also checked on the
+  OpenWrt 6.18 carry.
+- Both patches apply cleanly to a79543c10b20.
+
+The NetMetal ac2 board DTS and OpenWrt board support are being prepared for
+separate upstream submission and are not part of this sensor series.
+Hardware validation (RAM boot only, no flash writes) was done on a MikroTik
+NetMetal ac2 with a test-only board DTS and initramfs (plus other test-only
+board bring-up patches not included in this series), using the OpenWrt 6.18
+functional carry and the exact upstream series above:
+- spi0.1 bound to rb-spi-ts; hwmon name rb_spi_ts; in0_label=VAUX,
+  temp1_label=board; no in1/VBATT attribute; 20/20 hwmon read cycles
+  without errors on both kernels; no SPI/hwmon/oops messages; MTD hashes
+  unchanged before/after in all runs; CS GPIO idled high; watchdog active
+  30 s and USB logs captured.
+- OpenWrt 6.18: in0_input 50435-50463 mV, temp1_input 11665-13110 mC;
+  exact upstream 7.5 merge-window/hwmon-next: in0_input 50504-50531 mV,
+  temp1_input 13110-14555 mC.
+- Paired RouterOS /system health readings before/after the RAM boots were
+  50.4-50.5 V and 14-19 C. At 13750 uV/LSB the hwmon VAUX values imply
+  3668-3670 raw counts (OpenWrt) and 3673-3675 (upstream); the implied LSB
+  intervals are 13719-13754 and 13701-13763 uV/LSB, both containing 13750
+  given RouterOS 0.1 V display steps (+-0.05 V) and 1-3 LSB ADC jitter.
+- Negative-control DTBs without the sensor node exposed no rb_spi_ts hwmon
+  on both kernels. Probe-validation DTBs on OpenWrt 6.18 rejected 3 MHz
+  spi-max-frequency, missing spi-max-frequency (resolved to the controller
+  max 50 MHz), and missing mikrotik,vaux-lsb-microvolt with the expected
+  probe diagnostics, no rb_spi_ts hwmon and unchanged MTD hashes.
+
+Untested: external divider/reference measurement, other RouterBOARD board
+models/variants, non-1-MHz spi-max-frequency operation on hardware, and
+VBATT with an actual input voltage (unconnected on the tested board; the
+channel is omitted from this series).
+
+Clean-room provenance: no vendor source was copied; the protocol and
+scaling were derived from offline behavioural analysis of the RouterOS
+module and black-box hardware probing, plus the public ADS7846 datasheet.
+
+Generated-content disclosure (Documentation/process/generated-content.rst):
+All files in the series were drafted with an AI coding assistant (OpenCode
+using the DeepSeek V4.1 Flash model), including the driver, DT binding,
+hwmon documentation, Kconfig/Makefile/MAINTAINERS entries and patch/cover
+text. The session prompts asked for a clean-room hwmon-only driver and
+binding, rework to current hwmon/DT/SPI review conventions (separate
+binding, standard in0/temp1 channels and labels, cacheline-sized DMA
+buffers, device properties, no private mutex, hwmon RST and MAINTAINERS
+entries), stricter SPI mode/controller and clock validation, removal of the
+unverified VBATT channel, documentation of the VAUX calibration-provenance
+RAM comparison procedure, and static plus RAM-boot hardware validation; the
+assistant also drafted test scripts, ran the netboot/RAM test procedure at
+the human submitter's direction, collected logs and computed the
+RouterOS/hwmon VAUX comparison, and interpreted static-check output. The
+hardware tests were executed on the physical board. The human submitter is
+responsible for reviewing all content and certifying the Developer's
+Certificate of Origin.
+
+Pavel Artemev (2):
+  dt-bindings: hwmon: Add MikroTik RB SPI sensor
+  hwmon: Add MikroTik RouterBOARD SPI temperature/voltage sensor
+
+ .../bindings/hwmon/mikrotik,rb-spi-ts.yaml    |  78 ++++++
+ Documentation/hwmon/index.rst                 |   1 +
+ Documentation/hwmon/rb-spi-ts.rst             |  57 +++++
+ MAINTAINERS                                   |   8 +
+ drivers/hwmon/Kconfig                         |  10 +
+ drivers/hwmon/Makefile                        |   1 +
+ drivers/hwmon/rb-spi-ts.c                     | 276 +++++++++++++++++++++
+ 7 files changed, 431 insertions(+)
+ create mode 100644 Documentation/devicetree/bindings/hwmon/mikrotik,rb-spi-ts.yaml
+ create mode 100644 Documentation/hwmon/rb-spi-ts.rst
+ create mode 100644 drivers/hwmon/rb-spi-ts.c
+
+
+base-commit: a79543c10b2022bbe6bc557a4c2f945f3b959e9e
+-- 
+2.98.0

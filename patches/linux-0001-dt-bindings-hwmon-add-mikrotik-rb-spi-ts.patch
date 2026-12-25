@@ -1,24 +1,44 @@
-From 0a599efcac53ad01a7b566f9bb9fbb9f6c044a24 Mon Sep 17 00:00:00 2001
+From eb109467ac9d74c22141e2bde4b216f1f3890b68 Mon Sep 17 00:00:00 2001
 From: Pavel Artemev <a@pavel.bz>
-Date: Thu, 24 Dec 2026 18:04:45 +0300
-Subject: [PATCH 1/2] dt-bindings: hwmon: add MikroTik RB SPI sensor
+Date: Thu, 24 Dec 2026 19:35:00 +0300
+Subject: [PATCH 1/2] dt-bindings: hwmon: Add MikroTik RB SPI sensor
 
-Add a DT binding for the ADS7846-compatible SPI temperature and voltage
-sensor found on MikroTik RouterBOARD devices.
+Add a DT binding for the ADS7846/TSC2046-compatible SPI temperature and
+voltage sensor found on MikroTik RouterBOARD devices. The node describes a
+sensor-only SPI peripheral without touchscreen interrupt, pendown GPIO or
+voltage regulator. VBATT and VAUX are 12-bit ADC inputs and the two
+temperature channels are combined differentially for board temperature.
+
+The binding constrains the peripheral to a single SPI data lane, mode 0,
+MSB-first 8-bit transfers, requires spi-max-frequency and limits it to the
+2.5 MHz ADS7846/TSC2046 maximum (1 MHz on tested boards). The VAUX LSB
+scaling is board-specific and supplied through mikrotik,vaux-lsb-microvolt
+in microvolts per ADC LSB.
+
+Only the vendor-prefixed mikrotik,rb-spi-ts compatible is documented.
+Legacy vendor DTB strings are unsupported, rb2011-spi-ts was not verified,
+and no ti,ads7846/ti,tsc2046 fallback is added because the existing ads7846
+input driver requires touchscreen IRQ/pendown/regulator resources and
+exposes different hwmon semantics.
+
+All files in this commit were drafted with AI coding-assistant assistance
+(OpenCode, DeepSeek V4.1 Flash model); the human submitter is responsible
+for reviewing the content and certifying the DCO. Testing and full
+disclosure are in the series cover letter.
 
 Signed-off-by: Pavel Artemev <a@pavel.bz>
 ---
- .../bindings/hwmon/mikrotik,rb-spi-ts.yaml    | 66 +++++++++++++++++++
- MAINTAINERS                                   |  7 ++
- 2 files changed, 73 insertions(+)
+ .../bindings/hwmon/mikrotik,rb-spi-ts.yaml    | 78 +++++++++++++++++++
+ MAINTAINERS                                   |  6 ++
+ 2 files changed, 84 insertions(+)
  create mode 100644 Documentation/devicetree/bindings/hwmon/mikrotik,rb-spi-ts.yaml
 
 diff --git a/Documentation/devicetree/bindings/hwmon/mikrotik,rb-spi-ts.yaml b/Documentation/devicetree/bindings/hwmon/mikrotik,rb-spi-ts.yaml
 new file mode 100644
-index 0000000..86e1d02
+index 0000000..179dfbf
 --- /dev/null
 +++ b/Documentation/devicetree/bindings/hwmon/mikrotik,rb-spi-ts.yaml
-@@ -0,0 +1,66 @@
+@@ -0,0 +1,78 @@
 +# SPDX-License-Identifier: (GPL-2.0-only OR BSD-2-Clause)
 +%YAML 1.2
 +---
@@ -31,41 +51,53 @@ index 0000000..86e1d02
 +  - Pavel Artemev <a@pavel.bz>
 +
 +description: |
-+  MikroTik RouterBOARD board sensor is an ADS7846/TSC2046-compatible
-+  12-bit ADC connected to the board SPI bus.  It reports the VBATT and
-+  VAUX voltage inputs and the board temperature.
++  The MikroTik RouterBOARD board sensor is an ADS7846/TSC2046-compatible
++  12-bit ADC connected to the board SPI bus. It has VBATT and VAUX voltage
++  inputs and two temperature channels combined differentially for the board
++  temperature sensor. The sensor is wired as a sensor-only node without
++  touchscreen interrupt, pendown GPIO or voltage regulator.
++
++  The VBATT input is unconnected on tested boards and is not currently
++  reported by the driver.
++
++  The sensor is connected as a single-lane SPI peripheral using SPI mode 0
++  with 8-bit words. spi-max-frequency is required and must not exceed the
++  2.5 MHz ADS7846/TSC2046 maximum; tested boards use 1 MHz.
++
++  Datasheet: https://www.ti.com/lit/ds/symlink/ads7846.pdf
 +
 +properties:
 +  compatible:
-+    enum:
-+      - mikrotik,rb-spi-ts
-+      - rb-spi-ts
-+      - rb2011-spi-ts
++    const: mikrotik,rb-spi-ts
 +
 +  reg:
 +    maxItems: 1
 +
-+  mikrotik,vbatt-scale:
-+    description: |
-+      Optional rational scale applied to the raw 12-bit VBATT conversion
-+      to obtain millivolts: millivolts = raw * numerator / denominator.
-+      Defaults to 1/1 when omitted.
-+    $ref: /schemas/types.yaml#/definitions/uint32-array
-+    minItems: 2
-+    maxItems: 2
++  mikrotik,vaux-lsb-microvolt:
++    description:
++      Voltage represented by one LSB of the 12-bit VAUX conversion, in
++      microvolts. This board-specific value accounts for the external
++      voltage divider, the ADC reference voltage and board calibration; it
++      must be derived from board measurements.
++    minimum: 1
++    maximum: 1000000
 +
-+  mikrotik,vaux-scale:
-+    description: |
-+      Optional rational scale applied to the raw 12-bit VAUX conversion
-+      to obtain millivolts: millivolts = raw * numerator / denominator.
-+      Defaults to 1/1 when omitted.
-+    $ref: /schemas/types.yaml#/definitions/uint32-array
-+    minItems: 2
-+    maxItems: 2
++  spi-max-frequency:
++    maximum: 2500000
++
++  spi-tx-bus-width:
++    const: 1
++
++  spi-rx-bus-width:
++    const: 1
++
++  spi-lsb-first: false
 +
 +required:
 +  - compatible
 +  - reg
++  - spi-max-frequency
++  - mikrotik,vaux-lsb-microvolt
 +
 +allOf:
 +  - $ref: /schemas/spi/spi-peripheral-props.yaml#
@@ -78,18 +110,18 @@ index 0000000..86e1d02
 +        #address-cells = <1>;
 +        #size-cells = <0>;
 +
-+        spi-ts@1 {
++        sensor@1 {
 +            compatible = "mikrotik,rb-spi-ts";
 +            reg = <1>;
 +            spi-max-frequency = <1000000>;
-+            mikrotik,vaux-scale = <55 4>;
++            mikrotik,vaux-lsb-microvolt = <13750>;
 +        };
 +    };
 diff --git a/MAINTAINERS b/MAINTAINERS
-index 41b87ea..e77b4f8 100644
+index f5e41cc..9666f36 100644
 --- a/MAINTAINERS
 +++ b/MAINTAINERS
-@@ -17252,6 +17252,13 @@ F:	arch/arm/boot/dts/marvell/armada-xp-crs326-24g-2s.dts
+@@ -18869,6 +18869,12 @@ F:	arch/arm/boot/dts/marvell/armada-xp-crs326-24g-2s.dts
  F:	arch/arm/boot/dts/marvell/armada-xp-crs328-4c-20s-4s-bit.dts
  F:	arch/arm/boot/dts/marvell/armada-xp-crs328-4c-20s-4s.dts
  
@@ -98,7 +130,6 @@ index 41b87ea..e77b4f8 100644
 +L:	linux-hwmon@vger.kernel.org
 +S:	Maintained
 +F:	Documentation/devicetree/bindings/hwmon/mikrotik,rb-spi-ts.yaml
-+F:	drivers/hwmon/rb-spi-ts.c
 +
  MIN HEAP
  M:	Kuan-Wei Chiu <visitorckw@gmail.com>
