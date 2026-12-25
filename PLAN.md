@@ -225,7 +225,8 @@ checksummed; the device is back on RouterOS. Do not commit raw dumps.
 Create `target/linux/ipq40xx/dts/qcom-ipq4019-netmetal-ac2.dts`, compatible
 `mikrotik,netmetal-ac2`.
 
-- [x] `#include "qcom-ipq4019.dtsi"`, 256 MB memory, `chosen/stdout-path`.
+- [x] `#include "qcom-ipq4019.dtsi"`, 256 MB memory; no console/stdout-path
+      until UART pinmux is verified.
 - [x] TCSR nodes: Wi-Fi GLB, USB HS PHY host mode, ESS PSGMII, Wi-Fi NOC.
 - [x] SPI NOR: `blsp1_spi1`, pinctrl + CS from the DTB, `jedec,spi-nor`,
       16 MB partitions:
@@ -243,7 +244,11 @@ Create `target/linux/ipq40xx/dts/qcom-ipq4019-netmetal-ac2.dts`, compatible
       `qcom,calibration-variant = "MikroTik-NetMetal-ac2"` (the in-tree
       pattern); the per-device BDF still comes from the hotplug.
 - [x] 8 LEDs (power, SFP, ETH, 5 signal), reset button, default states.
-- [x] UART pinctrl for the console.
+- [x] UART node/pinctrl/stdout-path intentionally omitted from the board DTS:
+      the outdoor unit has no accessible UART header and the vendor
+      `dtb_config` pinmux (GPIO8/9, `blsp_uart1`) conflicts with the inherited
+      hAP ac³ pinmux (GPIO16/17, `blsp_uart0`). Physical UART verification is
+      skipped; add the console node once the header and pinmux are verified.
 - [x] `label-mac-device` and aliases.
 
 Acceptance: `make dtbs` clean (only the upstream-existing `/memory` unit-name
@@ -374,8 +379,9 @@ upstreamable `qca807x` kernel patch, `patches/openwrt-0002-...`), including
 physical hotplug on 2026-12-24. The 2026-12-24 RAM bench also validated
 Ether1 iperf3, MBIM LTE IPv4 data connectivity, dual-band WPA2 AP operation
 with a phone client, USB-A mass storage and visual LED mapping; fiber
-1000BASE-X loopback, laptop/11ac/DFS/WPA3 Wi-Fi validation, reset button,
-physical UART and flash/recovery remain pending.
+1000BASE-X loopback, laptop/11ac/DFS/WPA3 Wi-Fi validation, reset button
+and flash/recovery remain pending (physical UART validation skipped; UART
+omitted from the board DTS).
 
 ### Phase 5 — Flash and validate
 
@@ -414,8 +420,12 @@ any modem firmware upgrade are downstream extras and can follow the PR.
       UL on the weak B1 cell, similar to RouterOS. miniPCIe GPIO51/49
       power-cycle/reset validated; the EP06 returns at `AT+CFUN=0` (also
       after RouterOS), so OpenWrt needs an automatic `AT+CFUN=1` trigger
-      before MBIM registration (tested hotplug helper; not yet in board
-      patch). Details in `docs/lte-ram-validation.md`.
+      before MBIM registration. Local production carry patch
+      `patches/openwrt-0004-ipq40xx-add-local-EP06-CFUN-trigger.patch` adds
+      `comgt` and a board/USB-ID-guarded `10-ep06-cfun` usbmisc hotplug
+      script; it is intentionally separate from the upstream board patch and
+      the `gcom`-based helper still needs hardware revalidation. Details in
+      `docs/lte-ram-validation.md`.
 - [ ] eSIM: use a physical eUICC card (the board has no onboard eSIM and no
       `sim-slot=esim`). Install `lpac` (2.3.0 in 25.12) and use the AT backend
       on the modem AT port; provision with ether1 as the internet path.
@@ -571,9 +581,10 @@ RAM bench status (2026-12-24): Ethernet, copper SFP + physical hotplug,
 USB-A mass storage, all 8 LEDs, LTE MBIM IPv4 data/APN/policy/throughput,
 miniPCIe power-cycle and 1 h thermal/load were exercised; both Wi-Fi bands
 associated and passed traffic with a phone client (laptop retest pending).
-Boot/cold-boots, failsafe, sysupgrade, reset button, physical UART, fiber
-1000BASE-X loopback, IPv6/roaming attach (not available locally) and eSIM
-tests remain; see `docs/lte-ram-validation.md`.
+Boot/cold-boots, failsafe, sysupgrade, reset button, fiber 1000BASE-X
+loopback, IPv6/roaming attach (not available locally) and eSIM tests remain;
+physical UART validation is skipped and UART is omitted from the board DTS;
+see `docs/lte-ram-validation.md`.
 
 ## 10. Risks and mitigations
 
@@ -606,8 +617,9 @@ tests remain; see `docs/lte-ram-validation.md`.
 
 ## 12. Open questions
 
-- UART header location/pinout and physical console verification (GPIO16/17
-  assumed from upstream hAP ac³; UART controller initialises).
+- UART header location/pinout and physical console verification: skipped by
+  decision 2026-12-25 (outdoor unit, no accessible header and pinmux conflict
+  unresolved); UART node/pinctrl/stdout-path omitted from the board DTS.
 - Reset button/failsafe behaviour. LED-to-label mapping is verified
   (POWER, SFP, ETH, SIGNAL1–5; sysfs toggles match).
 - USB-A controller assignment (enumerates on the second xHCI usb3 bus as
@@ -633,13 +645,15 @@ tests remain; see `docs/lte-ram-validation.md`.
   IPv4-only and only one B1 cell is campable locally, so IPv6/roaming
   attach/CA and EP06 `03A08` eSIM behaviour with a physical eUICC remain
   open (is `04A22+` mandatory?). The EP06 returns at `AT+CFUN=0` after
-  boot/reset/power-cycle and needs an automatic `AT+CFUN=1` trigger in the
-  image (`docs/lte-ram-validation.md`).
+  boot/reset/power-cycle; local carry patch `openwrt-0004` provides the
+  automatic `AT+CFUN=1` hotplug trigger for production, with hardware
+  revalidation of the final helper pending (`docs/lte-ram-validation.md`).
 - Wi-Fi AP association is RAM-validated on both bands with a phone client
   (802.11n 1×1); laptop/2×2 throughput, 11ac 80 MHz, DFS and WPA3 validation
   remain open.
 - Flash install, 10 cold boots, sysupgrade/failsafe, Netinstall recovery,
-  reset button and physical UART console.
+  reset button. Physical UART console validation is skipped and UART is
+  omitted from the board DTS.
 
 ## 13. References
 
@@ -690,6 +704,8 @@ tests remain; see `docs/lte-ram-validation.md`.
 | 2026-12-24 | Negative control (active-low DTS, unmodified upstream `qca807x`) rejects the OTSFP-TX (`Incompatible SFP module inserted`, SFP state error, `tx_disable:1`, `sfp1` no-carrier, PHY4 reg31=`0x8500`). Throughput bench on minimal image: `iperf3` via C7 CPU endpoint 290/248 Mbit/s (C7-limited); C7 switch hairpin + OpenWrt endpoint single-stream 756.9 Mbit/s push / 935.2 Mbit/s pull, 4-stream aggregate ~919 Mbit/s both directions, zero error counters (C7 port1 and OpenWrt SFP counters verified). Temporary second DSA bridge `br-sfp` caused unicast forwarding loss and required a power cycle; router restored to RouterOS, C7 config restored. |
 | 2026-12-24 | Expanded RAM validation bench on private test overlay/initramfs (WPA2 APs on both radios, static management LAN with DHCP off, MBIM LTE profile from backup, `ethtool`/`iperf3`/`tcpdump`, USB-storage modules). Results: Ether1 iperf3 single-stream 669/940 Mbit/s (devVM→OpenWrt/reverse, 90 retrans ingress) and 4-stream 596/940 Mbit/s, zero errors; EP06 left at `AT+CFUN=0` after RouterOS boot, `AT+CFUN=1` enabled MBIM IPv4 data (default route, DNS, HTTP/HTTPS 204); Wi-Fi 5 GHz ~88–117 Mbit/s both ways and 2.4 GHz ~43–54/10 Mbit/s with a 802.11n 1×1 phone client (laptop retest pending); USB-A mass-storage mount/write passed; all 8 LEDs toggled and panel mapping confirmed (POWER, SFP, ETH, SIGNAL1–5); SFP copper physical hotplug recovered cleanly after multiple removals/reinsertions. Build note: stale unpatched kernel build dir from the negative control had to be forced to apply patch 713. No flash writes; RouterOS and C7 restored. |
 | 2026-12-24 | LTE/miniPCIe/thermal RAM validation on private test DTB (no flash writes, C7 VRRP backup held LAN): EP06-E MBIM IPv4 works with `internet.yota`; APN/PIN handling, roaming policy, band masks and cell locks tested (network accepts wrong APN, `mbim.sh` requires non-empty APN, home PDN is IPv4-only, only B1 EARFCN 200 PCI 58 campable); throughput 7–21 Mbit/s DL / 3–5 Mbit/s UL on the weak B1 cell, similar to RouterOS; GPIO51 power-cycle and GPIO49 reset drop/re-enumerate USB in ~7 s, modem returns at `AT+CFUN=0` and needs automatic `AT+CFUN=1`; 1 h 4-core load + LTE ping/HTTP stable (load ~4.1, ath10k temps max 35/32 °C, no throttle/oops, 3622/3622 pings, 12/12 HTTP 204). Details in `docs/lte-ram-validation.md`; RouterOS restored, C7 back to BACKUP. |
+| 2026-12-25 | Decision: skip physical UART console validation (outdoor unit, no accessible header; vendor `dtb_config` pinmux conflicts with inherited hAP ac³ settings) and omit the unverified UART pinctrl/node/stdout-path from the board DTS. |
+| 2026-12-25 | Added local production carry `patches/openwrt-0004-ipq40xx-add-local-EP06-CFUN-trigger.patch`: adds `comgt` to the NetMetal ac2 image and installs a board/USB-ID-guarded `/etc/hotplug.d/usbmisc/10-ep06-cfun` script sending `AT+CFUN=1` on the EP06-E AT interface when `cdc-wdm` appears. Kept out of the upstream board patch; `gcom`-based helper hardware revalidation pending. |
 
 ## 15. Copper-SFP kernel upstreaming and local-carry plan
 
@@ -740,8 +756,8 @@ for own images until the change reaches OpenWrt's kernel.
 
 - [ ] Finish the board validation items that are actual acceptance blockers:
       flash boot + 10 cold boots, sysupgrade/failsafe, Netinstall recovery,
-      fiber 1000BASE-X loopback, reset button/physical UART, laptop Wi-Fi
-      retest (2×2/11ac/DFS/WPA3) and eSIM as applicable (RAM bench already
+      fiber 1000BASE-X loopback, reset button, laptop Wi-Fi retest
+      (2×2/11ac/DFS/WPA3) and eSIM as applicable (RAM bench already
       covered Ether1, copper SFP + hotplug, both-band WPA2 AP association,
       MBIM IPv4/APN/band/policy/throughput, miniPCIe power-cycle and 1 h
       thermal/load, USB-A and LED mapping; IPv6/roaming attach unavailable

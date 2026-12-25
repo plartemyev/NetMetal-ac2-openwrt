@@ -200,8 +200,9 @@ forced 100 Mbit/s copper, down/up recovery, negative control without SGMII
 acceptance, and ~919 Mbit/s aggregate throughput bench). The 2026-12-24 RAM
 bench added Ether1 iperf3, MBIM LTE IPv4 data connectivity, dual-band WPA2 AP
 operation with a phone client, USB-A mass-storage mount/write, LED-to-label
-mapping, and physical SFP hotplug recovery. Still required: physical UART
-console pinout, reset button/failsafe behaviour, SFP fiber 1000BASE-X
+mapping, and physical SFP hotplug recovery. Physical UART console validation
+is skipped (no accessible header/pinmux; UART omitted from the board DTS).
+Still required: reset button/failsafe behaviour, SFP fiber 1000BASE-X
 loopback, laptop/11ac/DFS/WPA3 Wi-Fi validation, LTE IPv6/roaming/band policy
 and throughput, eSIM, sysupgrade, Netinstall recovery and flash
 boot/cold-boot testing. No flash write has been done yet.

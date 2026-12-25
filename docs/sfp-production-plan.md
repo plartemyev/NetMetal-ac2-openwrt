@@ -25,36 +25,44 @@
    `ipq40xx`-only patch). It is one case addition in the old
    `qca807x_sfp_insert()` path and was hardware-validated on 6.18 for link,
    traffic, throughput, hotplug, forced 100 Mbit/s and negative control.
-3. **Production watchdog:** enable the IPQ4019 watchdog node and rely on the
-   standard OpenWrt/procd watchdog handling:
-   - DTS:
-     ```dts
-     &watchdog {
-         status = "okay";
-         timeout-sec = <30>;  /* driver maximum is ~32.7 s */
-     };
-     ```
-   - Kernel config: `CONFIG_WATCHDOG_NOWAYOUT=y` so a dead service/process
-     cannot disarm the watchdog. `CONFIG_QCOM_WDT=y` is already set in the
-     target config.
-   - Use OpenWrt's standard **procd** watchdog support (procd opens
-     `/dev/watchdog` during preinit and pings it; default 30 s timeout,
-     5 s frequency; runtime configuration via `ubus call system watchdog`).
-     Make sure `/dev/watchdog` is present in the image (major 10, minor 130
-     if a static node is needed). Do not use the test-only custom petter,
-     deadman reboot or unconditional decompressor arming hack in production.
+3. **Production watchdog:** the board DTS already enables the IPQ4019
+   watchdog (`&watchdog { status = "okay"; };`, matching other ipq40xx
+   boards) and relies on standard OpenWrt/procd handling:
+   - `CONFIG_QCOM_WDT=y`, `CONFIG_WATCHDOG_CORE=y` and
+     `CONFIG_WATCHDOG_HANDLE_BOOT_ENABLED=y` are already set in the generic/
+     target config. `timeout-sec` is not required: the driver and procd
+     default to 30 s and procd sets it via `WDIOC_SETTIMEOUT`.
+   - procd opens `/dev/watchdog` during early init and pings every 5 s;
+     runtime control is `ubus call system watchdog`. procd early init also
+     creates device nodes from `/sys/dev/char`, so `/dev/watchdog` (10:130)
+     is created automatically when `qcom_wdt` is built-in; the initramfs
+     image also carries a static node.
+   - Do not use the test-only custom petter, deadman reboot or unconditional
+     decompressor arming hack in production.
+   - `CONFIG_WATCHDOG_NOWAYOUT=y` is optional local hardening; it is a
+     target-wide config setting (currently only `ixp4xx` enables it), not
+     part of the upstream board PR.
 4. **No standalone kmod package:** `qca807x` is built-in
    (`CONFIG_QCA807X_PHY=y`); keep using a kernel patch rather than a
    userspace/kmod package for the one-line 6.18 fix.
+5. **LTE modem CFUN trigger (local only):** carry
+   `patches/openwrt-0004-ipq40xx-add-local-EP06-CFUN-trigger.patch`: it adds
+   `comgt` to `Device/mikrotik_netmetal-ac2` and installs
+   `/etc/hotplug.d/usbmisc/10-ep06-cfun`, which matches only the NetMetal ac2
+   board and Quectel EP06-E (`2c7c:0306`) and sends `AT+CFUN=1` on the EP06
+   AT interface when `cdc-wdm` appears. Keep it out of the upstream board
+   patch.
 
 ## Pre-production validation gates
 
 Before using the image as a production uplink, complete the board checks
 that are still pending: flash boot and repeated cold boots, sysupgrade /
-failsafe, RouterBOOT Netinstall recovery, reset button and physical UART,
-laptop Wi-Fi retest, and confirm SFP link/traffic/hotplug plus the production
-watchdog path in the flashed image. Keep the full flash backup and recovery
-runbook available.
+failsafe, RouterBOOT Netinstall recovery, reset button, laptop Wi-Fi retest,
+SFP link/traffic/hotplug, the production watchdog path
+(`ubus call system watchdog`), and automatic LTE recovery from a cold modem
+(`AT+CFUN=1` helper) in the flashed image. Physical UART validation is
+skipped and UART is omitted from the board DTS. Keep the full flash backup
+and recovery runbook available.
 
 ## Upstream notes
 

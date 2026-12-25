@@ -18,7 +18,8 @@ a merged PR to `openwrt/openwrt` and a Table of Hardware page.
   sysupgrade images built and fit the 15 MiB firmware partition.
 - **RAM bring-up: complete** (2026-12-22, netbooted initramfs) — flash/MTD
   reads, GPIO, Ethernet, both Wi-Fi radios with per-board BDFs, LTE modem
-  enumeration/AT/MBIM control, LEDs/keys and UART init verified. RouterOS
+  enumeration/AT/MBIM control and LEDs/keys verified; UART node omitted from
+  the board DTS (physical header/pinmux not verified). RouterOS
   baseline confirms the copper SFP module links at 1 Gbps full duplex and
   passes traffic (`docs/sfp-routeros-diagnostics.md`); the copper SFP issue
   was later resolved (next bullet), while fiber 1000BASE-X validation remains
@@ -61,9 +62,10 @@ a merged PR to `openwrt/openwrt` and a Table of Hardware page.
   retransmits (laptop retest pending). USB-A mass storage enumerated, mounted
   and passed a write test; all eight LEDs were toggled and the front-panel
   mapping confirmed (POWER, SFP, ETH, SIGNAL1–5). Flash install, 10 cold
-  boots, sysupgrade/failsafe, Netinstall recovery, reset button, physical
-  UART, fiber loopback, laptop Wi-Fi retest and eSIM remain
-  pending. No flash writes were performed; RouterOS was restored.
+  boots, sysupgrade/failsafe, Netinstall recovery, reset button, fiber
+  loopback, laptop Wi-Fi retest and eSIM remain pending; physical UART
+  validation is skipped and UART is omitted from the board DTS. No flash
+  writes were performed; RouterOS was restored.
 - **LTE / miniPCIe / thermal RAM validation: complete for the installed
   SIM/network** (2026-12-24, netbooted snapshot initramfs with a private
   test-only DTB variant, no flash writes): EP06-E MBIM IPv4 data works with
@@ -75,9 +77,11 @@ a merged PR to `openwrt/openwrt` and a Table of Hardware page.
   is ~7–21 Mbit/s DL / ~3–5 Mbit/s UL with high run-to-run variance,
   similar to RouterOS. miniPCIe power (GPIO51) and reset (GPIO49) paths were
   hardware-validated via USB disconnect/re-enumeration in ~7 s; the modem
-  returns at `AT+CFUN=0` and needs an automatic `AT+CFUN=1` trigger. A 1 h
-  4-core load + LTE ping/HTTP test passed: load ~4.1, ath10k temps max
-  35/32 °C, no throttling/oops, 3622/3622 pings, 12/12 HTTP 204 checks
+  returns at `AT+CFUN=0`, so local carry patch `openwrt-0004` adds an
+  automatic `AT+CFUN=1` hotplug trigger for production (not part of the
+  upstream board patch; final `gcom`-based helper revalidation pending).
+  A 1 h 4-core load + LTE ping/HTTP test passed: load ~4.1, ath10k temps
+  max 35/32 °C, no throttling/oops, 3622/3622 pings, 12/12 HTTP 204 checks
   (`docs/lte-ram-validation.md`). eSIM and IPv6/roaming attach validation
   remain pending; RouterOS was restored.
 - **RB SPI sensor: clean-room spec + hwmon driver RAM-validated**
@@ -200,6 +204,7 @@ SIM data are deliberately omitted.
 | `patches/openwrt-0001-ipq40xx-add-support-for-MikroTik-NetMetal-ac2.patch` | Clean-room OpenWrt snapshot board-support patch |
 | `patches/openwrt-0002-ipq40xx-add-QCA8072-copper-SFP-support.patch` | Clean-room QCA8072 copper-SFP kernel patch (1 Gbps copper RAM-validated) |
 | `patches/openwrt-0003-ipq40xx-add-rb-spi-ts-hwmon-support.patch` | OpenWrt carry for rb-spi-ts driver/binding, config and DTS CS1/GPIO45 wiring |
+| `patches/openwrt-0004-ipq40xx-add-local-EP06-CFUN-trigger.patch` | Local production carry for automatic EP06-E `AT+CFUN=1` hotplug trigger |
 | `patches/linux-0000-cover-letter-hwmon-add-mikrotik-rb-spi-ts.patch` | Linux upstream series cover letter, base commit, testing evidence and generated-content disclosure |
 | `patches/linux-0001-dt-bindings-hwmon-add-mikrotik-rb-spi-ts.patch` | Linux upstream DT binding + MAINTAINERS binding entry patch |
 | `patches/linux-0002-hwmon-add-rb-spi-ts-driver.patch` | Linux upstream hwmon driver, hwmon doc/index, Kconfig/Makefile and MAINTAINERS doc/driver patch |

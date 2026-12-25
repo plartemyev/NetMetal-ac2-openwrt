@@ -282,22 +282,25 @@ with dedicated GPIO LEDs rather than PHY LED outputs.
 | --- | --- | --- |
 | Speed | 115200 8N1 (RouterBOOT/RouterOS `soft_config` and console) | verified |
 | Controller | `serial@78af000` / `ttyMSM0` (`blsp1_uart1` label in dtsi) | verified |
-| Pinmux | **conflict in offline evidence** | open |
+| Pinmux | **conflict in offline evidence; unverified** | open |
 
 Vendor `dtb_config` declares both UART nodes with a pinctrl group on GPIO8/9
 function `blsp_uart1`; upstream hAP ac³/hAP ac²-style boards use GPIO16/17
 function `blsp_uart0` for `serial@78af000`. The borrowed hAP ac³ LTE6 DTS
 brought up `ttyMSM0` on GPIO16/17, and the 6.18.68 initramfs initialises
 `ttyMSM0` (`78af000.serial`) with the same pinctrl, but physical serial output
-was not captured. Verify the physical header with the 3.3 V UART adapter in
-the next maintenance window. `hard_config` confirms UART hardware exists
-(`no UART: false`).
+was not captured. By decision 2026-12-25 physical UART validation is skipped
+(outdoor unit with no accessible header; disassembly would risk the
+weatherproof seals), and the board DTS omits the UART node, pinmux and
+`stdout-path` rather than submitting an unverified console configuration.
+`hard_config` confirms UART hardware exists (`no UART: false`); add the
+console node once the header and pinmux are physically verified.
 
 ## 8. OpenWrt integration checklist (derived from spec)
 
 - Board DTS: `qcom-ipq4019-netmetal-ac2.dts`, compatible
   `mikrotik,netmetal-ac2`, model `MikroTik NetMetal ac2`.
-- Memory 256 MiB; `stdout-path = "serial0:115200n8"`.
+- Memory 256 MiB; no `stdout-path`/console node until UART pinmux is verified.
 - TCSR nodes: Wi-Fi GLB, USB HS PHY host mode, ESS PSGMII, Wi-Fi NOC.
 - SPI NOR on `blsp1_spi1`, pins GPIO12 (CS), GPIO13–15 (`blsp_spi0`), 24 MHz,
   16 MiB layout above; RouterBoot subpartitions and `mikrotik,minor` firmware;

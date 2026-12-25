@@ -1,0 +1,106 @@
+From 3201c06bd4a286e82201fb2f7ada96e3af26d347 Mon Sep 17 00:00:00 2001
+From: Pavel Artemev <a@pavel.bz>
+Date: Fri, 25 Dec 2026 14:00:00 +0300
+Subject: [PATCH] ipq40xx: add local EP06 CFUN=1 trigger for NetMetal ac2
+
+Local production carry, not part of the upstream board-support patch:
+include comgt and send AT+CFUN=1 on the EP06-E AT interface when the CDC
+MBIM control device appears (board and USB ID guarded).
+---
+ .../etc/hotplug.d/usbmisc/10-ep06-cfun        | 70 +++++++++++++++++++
+ target/linux/ipq40xx/image/mikrotik.mk        |  2 +-
+ 2 files changed, 71 insertions(+), 1 deletion(-)
+ create mode 100755 target/linux/ipq40xx/base-files/etc/hotplug.d/usbmisc/10-ep06-cfun
+
+diff --git a/target/linux/ipq40xx/base-files/etc/hotplug.d/usbmisc/10-ep06-cfun b/target/linux/ipq40xx/base-files/etc/hotplug.d/usbmisc/10-ep06-cfun
+new file mode 100755
+index 0000000000..a62a93d184
+--- /dev/null
++++ b/target/linux/ipq40xx/base-files/etc/hotplug.d/usbmisc/10-ep06-cfun
+@@ -0,0 +1,70 @@
++#!/bin/sh
++# Local production carry: Quectel EP06-E returns at AT+CFUN=0 after modem
++# reset/power-cycle or a RouterOS shutdown, so bring the radio up when the
++# CDC MBIM control device appears.
++
++[ "$ACTION" = add ] || exit 0
++case "$DEVNAME" in
++	cdc-wdm*) ;;
++	*) exit 0 ;;
++esac
++
++. /lib/functions.sh
++
++[ "$(board_name)" = "mikrotik,netmetal-ac2" ] || exit 0
++
++usbdev=$(readlink -f "/sys/class/usbmisc/$DEVNAME/device" 2>/dev/null) || exit 0
++while [ "$usbdev" != "/" ] && [ ! -f "$usbdev/idVendor" ]; do
++	usbdev=${usbdev%/*}
++done
++[ -f "$usbdev/idVendor" ] || exit 0
++[ "$(cat "$usbdev/idVendor")" = "2c7c" ] || exit 0
++[ "$(cat "$usbdev/idProduct")" = "0306" ] || exit 0
++
++find_at_tty() {
++	local tty p
++
++	for tty in /sys/class/tty/ttyUSB*; do
++		[ -e "$tty/device" ] || continue
++		p=$(readlink -f "$tty/device" 2>/dev/null) || continue
++		while [ "$p" != "/" ] && [ ! -f "$p/bInterfaceNumber" ]; do
++			p=${p%/*}
++		done
++		[ -f "$p/bInterfaceNumber" ] || continue
++		[ "$(cat "$p/bInterfaceNumber")" = "02" ] || continue
++		[ "${p%/*}" = "$usbdev" ] || continue
++		echo "/dev/${tty##*/}"
++		return 0
++	done
++	return 1
++}
++
++i=0
++tty=""
++while [ "$i" -lt 10 ]; do
++	tty=$(find_at_tty) && [ -n "$tty" ] && break
++	tty=""
++	sleep 1
++	i=$((i + 1))
++done
++
++if [ -z "$tty" ]; then
++	logger -t ep06-cfun "AT port not found"
++	exit 0
++fi
++
++i=0
++rc=1
++while [ "$i" -lt 3 ]; do
++	COMMAND="AT+CFUN=1" gcom -d "$tty" -s /etc/gcom/runcommand.gcom >/dev/null 2>&1
++	rc=$?
++	[ "$rc" = 0 ] && break
++	sleep 2
++	i=$((i + 1))
++done
++
++if [ "$rc" = 0 ]; then
++	logger -t ep06-cfun "$tty: AT+CFUN=1 applied"
++else
++	logger -t ep06-cfun "$tty: AT+CFUN=1 failed rc=$rc"
++fi
+diff --git a/target/linux/ipq40xx/image/mikrotik.mk b/target/linux/ipq40xx/image/mikrotik.mk
+index 4c5dcf2b81..c58a98b969 100644
+--- a/target/linux/ipq40xx/image/mikrotik.mk
++++ b/target/linux/ipq40xx/image/mikrotik.mk
+@@ -75,7 +75,7 @@ define Device/mikrotik_netmetal-ac2
+ 	SOC := qcom-ipq4019
+ 	DEVICE_PACKAGES := kmod-i2c-gpio kmod-sfp \
+ 		kmod-usb-acm kmod-usb-net-cdc-mbim kmod-usb-net-qmi-wwan \
+-		kmod-usb-net-rndis kmod-usb-serial-option umbim uqmi
++		kmod-usb-net-rndis kmod-usb-serial-option comgt umbim uqmi
+ endef
+ TARGET_DEVICES += mikrotik_netmetal-ac2
+ 
+-- 
+2.98.0
+

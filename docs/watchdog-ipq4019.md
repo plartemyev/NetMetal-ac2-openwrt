@@ -61,10 +61,12 @@ are included.
     it is useful for test images so a dead petter causes recovery rather
     than silently disabling the watchdog.
 - Device node: with OpenWrt's current config, `CONFIG_DEVTMPFS` is not set.
-  A static node must therefore be present in the initramfs/rootfs:
-  `nod /dev/watchdog 600 0 0 c 10 130` (major 10, minor 130). If the node
-  is missing, opening `/dev/watchdog` fails even though the driver is
-  bound.
+  procd early init scans `/sys/dev/char` (`mkdev("*", 0600)`) and creates
+  `/dev/watchdog` (10:130) automatically when `qcom_wdt` is built-in
+  (`CONFIG_QCOM_WDT=y`); the initramfs image also carries a static
+  `nod /dev/watchdog 600 0 0 c 10 130` in
+  `target/linux/generic/image/initramfs-base-files.txt`. Verify the node in
+  a flashed image if the driver is ever built as a module.
 
 ## Userspace recipe used in RAM tests
 
@@ -97,11 +99,12 @@ are included.
 - Test RAM boots recovered from both userspace hangs (petter deadline) and
   network-never-up (deadman) without flash writes; RouterOS came back with
   `boot-device=nand-if-fail-then-ethernet`.
-- For production, enable the watchdog node with `timeout-sec <= 30`,
-  build with `CONFIG_WATCHDOG_NOWAYOUT=y`, and use OpenWrt's standard
-  procd watchdog handling: procd opens `/dev/watchdog` during preinit,
-  pings every 5 s with the default 30 s timeout, and exposes runtime
-  control through `ubus call system watchdog`. No custom petter, deadman
-  reboot or test-only unconditional decompressor arming is needed in
-  production; ensure `/dev/watchdog` exists in the image (static
-  `c 10 130` node when devtmpfs is disabled).
+- For production, enable the watchdog node with `&watchdog { status = "okay"; };`
+  (already in the board patch) and use OpenWrt's standard procd watchdog
+  handling: procd opens `/dev/watchdog` during early init, pings every 5 s
+  with the default 30 s timeout, and exposes runtime control through
+  `ubus call system watchdog`. `timeout-sec` is not required (driver and
+  procd default to 30 s; timeout is set via `WDIOC_SETTIMEOUT`).
+  `CONFIG_WATCHDOG_NOWAYOUT=y` is optional local hardening, not required for
+  the standard procd path. No custom petter, deadman reboot or test-only
+  unconditional decompressor arming is needed in production.

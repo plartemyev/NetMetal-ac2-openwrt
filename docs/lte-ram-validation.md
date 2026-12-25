@@ -157,9 +157,12 @@ default on) and GPIO49 (`test-lte-reset`, active-high reset, default off):
 
 The tracked DTS keeps GPIO51 and GPIO49 as hogs (GPIO51 high, GPIO49 low) so
 the modem is powered and out of reset on normal boot. Automatic `AT+CFUN=1`
-recovery after a modem reset/power-cycle is not in the upstream-quality
-board patch yet and should be added (hotplug helper or equivalent) if a
-cold modem state is expected.
+recovery after a modem reset/power-cycle is provided by the local production
+carry patch `patches/openwrt-0004-ipq40xx-add-local-EP06-CFUN-trigger.patch`
+(`comgt` + board/USB-ID-guarded `/etc/hotplug.d/usbmisc/10-ep06-cfun` using
+`gcom`), intentionally kept out of the upstream board patch. The
+`gcom`-based final helper still needs hardware revalidation; the RAM test
+above used a test-only `atcmd` helper.
 
 ## 1 h thermal/load stability
 
@@ -197,9 +200,11 @@ after the run.
 - IPv6, actual roaming attach and a PIN-protected SIM could not be
   exercised with the installed SIM/network; the network is IPv4-only here
   and the SIM rejected enabling PIN.
-- Automatic `AT+CFUN=1` after modem reset/power-cycle should be integrated
-  into the OpenWrt image/board support if cold RouterOS->OpenWrt migration
-  is required.
-- Flash install, cold boots, sysupgrade/failsafe, reset button/UART, fiber
+- Automatic `AT+CFUN=1` after modem reset/power-cycle is implemented in the
+  local production carry `patches/openwrt-0004-...` (not the upstream board
+  patch); the `gcom`-based hotplug helper needs one hardware revalidation on
+  the next RAM/flash boot.
+- Flash install, cold boots, sysupgrade/failsafe, reset button, fiber
   1000BASE-X loopback and laptop Wi-Fi retest remain outside this RAM
-  session.
+  session; physical UART validation is skipped and UART is omitted from the
+  board DTS.
