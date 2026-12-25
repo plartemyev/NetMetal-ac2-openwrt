@@ -204,7 +204,7 @@ in-tree driver links at 1 Gbps/full, passes bidirectional traffic with zero
 errors, handles forced 100 Mbit/s copper negotiation with the host reporting
 1 Gbps/full, and recovers from `sfp1` down/up. The module 88E1111 remains
 unbound/default (`reg27=0x829c`). The minimal clean-room patch is
-`patches/openwrt-0002-ipq40xx-add-QCA8072-copper-SFP-support.patch`,
+`patches/openwrt-0002-generic-add-QCA8072-copper-SFP-support.patch`,
 documented in `docs/sfp-cleanroom-implementation.md`. Negative control with
 active-low DTS but unmodified upstream `qca807x` still rejects the module
 (`Incompatible SFP module inserted`, SFP state error/down, `tx_disable:1`,

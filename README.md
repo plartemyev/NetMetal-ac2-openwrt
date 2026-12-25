@@ -16,6 +16,29 @@ a merged PR to `openwrt/openwrt` and a Table of Hardware page.
   OpenWrt snapshot in `patches/openwrt-0001-ipq40xx-add-support-for-MikroTik-NetMetal-ac2.patch`.
 - **Snapshot build: complete** (2026-12-22, Linux 6.18.68) — initramfs and
   sysupgrade images built and fit the 15 MiB firmware partition.
+- **Production patch set rebased, built and RAM-validated** (2026-12-25) —
+  final four-patch set applied to current OpenWrt master
+  `b2814cd0330c6abfaced142e64fa17e1687535de` (Linux 6.18.68, `r1-b2814cd033`):
+  board support (no UART; watchdog enabled), `qca807x` SGMII copper-SFP
+  carry moved to generic pending `716-...` (`openwrt-0002-generic-...`),
+  `rb-spi-ts` carry (`980-...`), and local EP06 `comgt`/`gcom` CFUN=1
+  hotplug carry. Clean production images (no test overlay/packages):
+  initramfs 8,044,724 B (SHA-256 `61e17128...be0703c`), sysupgrade and
+  sysupgrade-v7 8,520,252 B (SHA-256 `a25fb2ff...eed6a50` /
+  `a6f8577b...9eb0e3ed`), manifest 138 packages including `comgt`/`chat`,
+  fitting the 15 MiB firmware partition with ~7.2 MB headroom. RAM
+  verification via netboot with a private config-only overlay (no flash
+  writes): production procd watchdog path (`ubus call system watchdog`
+  running, timeout 30 s, frequency 5 s), `sfp1` 1 Gbps/full with clean
+  counters, `rb_spi_ts` `in0` VAUX ~50.5 V / board ~14.6 °C with unchanged
+  MTD hashes, both Wi-Fi APs up, LTE MBIM IPv4 connectivity (DNS, ping,
+  HTTP/HTTPS 204), and cold-modem recovery (forced `AT+CFUN=0` + USB
+  re-enumeration -> shipped hotplug helper logged `AT+CFUN=1 applied`, MBIM
+  WAN recovered automatically in ~20 s). RouterOS was restored with
+  `boot-device=nand-if-fail-then-ethernet` and `lte1` at `AT+CFUN=1`.
+  Details/hashes: `docs/production-image-validation.md`; remaining gates:
+  flash boot/cold boots, sysupgrade/failsafe, Netinstall recovery, reset
+  button, laptop Wi-Fi retest, fiber loopback and eSIM.
 - **RAM bring-up: complete** (2026-12-22, netbooted initramfs) — flash/MTD
   reads, GPIO, Ethernet, both Wi-Fi radios with per-board BDFs, LTE modem
   enumeration/AT/MBIM control and LEDs/keys verified; UART node omitted from
@@ -30,7 +53,7 @@ a merged PR to `openwrt/openwrt` and a Table of Hardware page.
   leaves the module 88E1111 untouched; cage `TX_DISABLE` on GPIO27 is
   physically active-low). The clean-room implementation fixed the DTS
   `tx-disable-gpios` polarity and added only SGMII acceptance to
-  `qca807x_sfp_insert()` (`patches/openwrt-0002-ipq40xx-add-QCA8072-copper-SFP-support.patch`,
+  `qca807x_sfp_insert()` (`patches/openwrt-0002-generic-add-QCA8072-copper-SFP-support.patch`,
   `docs/sfp-cleanroom-implementation.md`). RAM-validated on the clean build:
   `sfp1` links at 1 Gbps/full, bidirectional traffic passes with zero errors,
   forced 100 Mbit/s copper renegotiation still passes traffic with the host
@@ -79,7 +102,8 @@ a merged PR to `openwrt/openwrt` and a Table of Hardware page.
   hardware-validated via USB disconnect/re-enumeration in ~7 s; the modem
   returns at `AT+CFUN=0`, so local carry patch `openwrt-0004` adds an
   automatic `AT+CFUN=1` hotplug trigger for production (not part of the
-  upstream board patch; final `gcom`-based helper revalidation pending).
+  upstream board patch; `gcom`-based helper RAM-validated 2026-12-25, see
+  production bullet and `docs/production-image-validation.md`).
   A 1 h 4-core load + LTE ping/HTTP test passed: load ~4.1, ath10k temps
   max 35/32 °C, no throttling/oops, 3622/3622 pings, 12/12 HTTP 204 checks
   (`docs/lte-ram-validation.md`). eSIM and IPv6/roaming attach validation
@@ -194,6 +218,7 @@ SIM data are deliberately omitted.
 | `docs/sfp-upstream-scouting.md` | Upstream SFP/phy_port picture, netdev review procedures and maintainer-style review |
 | `docs/watchdog-ipq4019.md` | IPQ4019 KPSS watchdog DT/config/userspace notes and RAM recovery observations |
 | `docs/sfp-production-plan.md` | Accepted production snapshot patch/watchdog plan and upstreaming notes |
+| `docs/production-image-validation.md` | Rebased production patch set/build artifacts (hashes) and RAM validation results (2026-12-25) |
 | `docs/lte-ram-validation.md` | LTE/APN/IPv6/roaming/band/cell-lock, miniPCIe power-cycle and 1 h thermal/load RAM validation |
 | `docs/rb-spi-ts-behavior-spec.md` | Clean-room RB SPI temperature/voltage sensor protocol and scaling spec |
 | `docs/rb-spi-ts-cleanroom-implementation.md` | RB SPI hwmon driver implementation and RAM validation record |
@@ -201,10 +226,10 @@ SIM data are deliberately omitted.
 | `docs/rb-spi-ts-submission-review.md` | Maintainer-style reviews (two rounds) of the prepared submission, open blockers, nits and likely maintainer questions |
 | `docs/rb-spi-ts-ram-test-plan.md` | Rebased OpenWrt 6.18 and upstream 7.5/hwmon-next RAM test plan/results, VAUX calibration comparison and probe-rejection negative DTB results |
 | `docs/clean-room.md` | Clean-room separation record and deliverables |
-| `patches/openwrt-0001-ipq40xx-add-support-for-MikroTik-NetMetal-ac2.patch` | Clean-room OpenWrt snapshot board-support patch |
-| `patches/openwrt-0002-ipq40xx-add-QCA8072-copper-SFP-support.patch` | Clean-room QCA8072 copper-SFP kernel patch (1 Gbps copper RAM-validated) |
+| `patches/openwrt-0001-ipq40xx-add-support-for-MikroTik-NetMetal-ac2.patch` | Clean-room OpenWrt board-support patch (no UART; watchdog enabled) |
+| `patches/openwrt-0002-generic-add-QCA8072-copper-SFP-support.patch` | Generic pending 6.18 carry for QCA8072 copper-SFP SGMII acceptance (1 Gbps copper RAM-validated) |
 | `patches/openwrt-0003-ipq40xx-add-rb-spi-ts-hwmon-support.patch` | OpenWrt carry for rb-spi-ts driver/binding, config and DTS CS1/GPIO45 wiring |
-| `patches/openwrt-0004-ipq40xx-add-local-EP06-CFUN-trigger.patch` | Local production carry for automatic EP06-E `AT+CFUN=1` hotplug trigger |
+| `patches/openwrt-0004-ipq40xx-add-local-EP06-CFUN-trigger.patch` | Local production carry for automatic EP06-E `AT+CFUN=1` hotplug trigger (`comgt`/`gcom`) |
 | `patches/linux-0000-cover-letter-hwmon-add-mikrotik-rb-spi-ts.patch` | Linux upstream series cover letter, base commit, testing evidence and generated-content disclosure |
 | `patches/linux-0001-dt-bindings-hwmon-add-mikrotik-rb-spi-ts.patch` | Linux upstream DT binding + MAINTAINERS binding entry patch |
 | `patches/linux-0002-hwmon-add-rb-spi-ts-driver.patch` | Linux upstream hwmon driver, hwmon doc/index, Kconfig/Makefile and MAINTAINERS doc/driver patch |

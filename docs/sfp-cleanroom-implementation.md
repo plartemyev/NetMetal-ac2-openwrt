@@ -20,23 +20,24 @@ below.
 - `patches/openwrt-0001-ipq40xx-add-support-for-MikroTik-NetMetal-ac2.patch`
   - board-support patch, updated so `sfp` `tx-disable-gpios` uses
     `GPIO_ACTIVE_LOW` on GPIO27.
-- `patches/openwrt-0002-ipq40xx-add-QCA8072-copper-SFP-support.patch`
+- `patches/openwrt-0002-generic-add-QCA8072-copper-SFP-support.patch`
   - git-format-patch commit adding
-    `target/linux/ipq40xx/patches-6.18/713-net-phy-qca807x-support-copper-SFP-modules.patch`;
+    `target/linux/generic/pending-6.18/716-net-phy-qca807x-support-copper-SFP-modules.patch`
+    (renamed/moved from the earlier `ipq40xx/patches-6.18/713-...` carry
+    during the 2026-12-25 production rebase);
   - that inner kernel patch adds only `case PHY_INTERFACE_MODE_SGMII:` to
     `qca807x_sfp_insert()` in `drivers/net/phy/qcom/qca807x.c`, plus a
     concise comment explaining the PSGMII combo/fiber fallback.
 - `tmp/openwrt-snapshot/target/linux/ipq40xx/dts/qcom-ipq4019-netmetal-ac2.dts`
   - already carries `tx-disable-gpios = <&tlmm 27 GPIO_ACTIVE_LOW>;` and
     matches the updated board patch.
-- `tmp/openwrt-snapshot/target/linux/ipq40xx/patches-6.18/713-net-phy-qca807x-support-copper-SFP-modules.patch`
+- `tmp/openwrt-snapshot/target/linux/generic/pending-6.18/716-net-phy-qca807x-support-copper-SFP-modules.patch`
   - synced to the new minimal inner kernel patch for main integration/build.
 
-Both the outer OpenWrt patch and the inner kernel patch pass:
-
-```
-scripts/checkpatch.pl --strict --no-tree --no-signoff <patch>
-```
+The inner kernel patch passes
+`scripts/checkpatch.pl --strict --no-tree --no-signoff`; the outer
+format-patch file triggers only the inherent embedded-diff context
+false positives from `checkpatch`.
 
 ## Root cause and validated result
 
@@ -253,17 +254,18 @@ Setup: NetMetal ac², `OTSFP-TX` in the SFP cage, Archer C7 port 1 at
   tracked in `PLAN.md` section 15 (Linux netdev submission first, board PR
   independent, generic pending/backport patch for OpenWrt if needed, no
   standalone kmod package for the built-in driver).
-- The outer patch `openwrt-0002-...` adds the inner kernel patch under
-  `target/linux/ipq40xx/patches-6.18/` and applies cleanly to the clean
-  snapshot plus updated board-support patch.
-- The snapshot working tree currently contains the board-support changes
-  (including active-low DTS) and the synced minimal
-  `713-net-phy-qca807x-support-copper-SFP-modules.patch`, suitable for the
-  main integration/build step. No image was rebuilt here; refresh the
-  kernel build dir from pristine source before building if it still holds
-  older test-only edits. Note: an incremental build with a stale kernel
-  build directory left over from the negative-control test silently kept an
-  unpatched `qca807x.c`; force a clean kernel prepare/rebuild before final
-  images and PR evidence.
-- The outer patch and the inner kernel patch pass
-  `scripts/checkpatch.pl --strict --no-tree --no-signoff`.
+- The outer patch `openwrt-0002-generic-...` adds the inner kernel patch
+  under `target/linux/generic/pending-6.18/` (finalized on the 2026-12-25
+  rebase; generic pending patch `716-net-phy-qca807x-support-copper-SFP-modules.patch`)
+  and applies cleanly to the clean latest snapshot plus updated
+  board-support patch.
+- The production patch set (including this SGMII carry) was rebuilt and
+  RAM-validated on OpenWrt master `b2814cd0330c` on 2026-12-25; see
+  `docs/production-image-validation.md`. Note: an incremental build with a
+  stale kernel build directory left over from the negative-control test
+  silently kept an unpatched `qca807x.c`; force a clean kernel
+  prepare/rebuild before final images and PR evidence.
+- The inner kernel patch passes
+  `scripts/checkpatch.pl --strict --no-tree --no-signoff`; the outer
+  format-patch file only shows the inherent embedded-diff context false
+  positives.

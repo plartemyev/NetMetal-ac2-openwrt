@@ -1,0 +1,48 @@
+From 081af2cf35944cb16e666f1988be6dccef586763 Mon Sep 17 00:00:00 2001
+From: Pavel Artemev <a@pavel.bz>
+Date: Fri, 25 Dec 2026 13:27:42 +0300
+Subject: [PATCH] generic: accept SGMII-selected 1000BASE-T SFPs
+
+Carry the qca807x change accepting 1000BASE-T SFP modules that select
+SGMII on the PSGMII combo/fiber path as a generic pending 6.18 patch.
+
+Current upstream qca807x phy_port code already accepts these modules, so
+this is local 6.18 production carry only.
+
+Signed-off-by: Pavel Artemev <a@pavel.bz>
+---
+ ...y-qca807x-support-copper-SFP-modules.patch | 22 +++++++++++++++++++
+ 1 file changed, 22 insertions(+)
+ create mode 100644 target/linux/generic/pending-6.18/716-net-phy-qca807x-support-copper-SFP-modules.patch
+
+diff --git a/target/linux/generic/pending-6.18/716-net-phy-qca807x-support-copper-SFP-modules.patch b/target/linux/generic/pending-6.18/716-net-phy-qca807x-support-copper-SFP-modules.patch
+new file mode 100644
+index 0000000000..b8da7b3c00
+--- /dev/null
++++ b/target/linux/generic/pending-6.18/716-net-phy-qca807x-support-copper-SFP-modules.patch
+@@ -0,0 +1,22 @@
++From: Pavel Artemev <a@pavel.bz>
++Date: Thu, 24 Dec 2026 03:00:00 +0300
++Subject: [PATCH] net: phy: qca807x: accept SGMII-selected 1000BASE-T SFPs
++
++1000BASE-T SFP modules select the SGMII interface, but the QCA807x
++combo port supports them through the PSGMII combo/fiber path.
++
++Signed-off-by: Pavel Artemev <a@pavel.bz>
++---
++diff --git a/drivers/net/phy/qcom/qca807x.c b/drivers/net/phy/qcom/qca807x.c
++--- a/drivers/net/phy/qcom/qca807x.c
+++++ b/drivers/net/phy/qcom/qca807x.c
++@@ -655,7 +655,9 @@
++ 
++ 	dev_info(&phydev->mdio.dev, "%s SFP module inserted\n", phy_modes(iface));
++ 
+++	/* 1000BASE-T SFPs select SGMII and use the PSGMII combo fiber path. */
++ 	switch (iface) {
+++	case PHY_INTERFACE_MODE_SGMII:
++ 	case PHY_INTERFACE_MODE_1000BASEX:
++ 	case PHY_INTERFACE_MODE_100BASEX:
++ 		/* Set PHY mode to PSGMII combo (1/4 copper + combo ports) mode */
+-- 
+2.98.0
+

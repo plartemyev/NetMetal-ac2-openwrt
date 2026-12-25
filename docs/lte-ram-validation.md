@@ -30,7 +30,8 @@ board patch was not changed.
   both cause a clean USB disconnect/re-enumeration in ~7 s. The EP06 comes
   back at `AT+CFUN=0` after either event (and after RouterOS left it at
   CFUN=0); OpenWrt needs an automatic `AT+CFUN=1` action before MBIM can
-  register.
+  register, provided by the local production carry `openwrt-0004` and
+  RAM-validated on 2026-12-25.
 - 1 h thermal/load test (4-core CPU load, LTE ping/HTTP checks): load ~4.1,
   ath10k hwmon temperatures max 35 °C / 32 °C, no thermal throttling, no
   oops/panic, 3622/3622 LTE pings received, 12/12 HTTP 204 checks passed.
@@ -160,9 +161,12 @@ the modem is powered and out of reset on normal boot. Automatic `AT+CFUN=1`
 recovery after a modem reset/power-cycle is provided by the local production
 carry patch `patches/openwrt-0004-ipq40xx-add-local-EP06-CFUN-trigger.patch`
 (`comgt` + board/USB-ID-guarded `/etc/hotplug.d/usbmisc/10-ep06-cfun` using
-`gcom`), intentionally kept out of the upstream board patch. The
-`gcom`-based final helper still needs hardware revalidation; the RAM test
-above used a test-only `atcmd` helper.
+`gcom`), intentionally kept out of the upstream board patch. The `gcom`-based
+final helper was RAM-validated on 2026-12-25 on the rebased production image:
+after forcing `AT+CFUN=0` and re-enumerating the modem USB device, the
+hotplug script logged `AT+CFUN=1 applied`, MBIM `wan` reconnected
+automatically in ~20 s (no manual `ifup`), and DNS/ping/HTTP(S) checks
+passed (`docs/production-image-validation.md`).
 
 ## 1 h thermal/load stability
 
@@ -202,8 +206,10 @@ after the run.
   and the SIM rejected enabling PIN.
 - Automatic `AT+CFUN=1` after modem reset/power-cycle is implemented in the
   local production carry `patches/openwrt-0004-...` (not the upstream board
-  patch); the `gcom`-based hotplug helper needs one hardware revalidation on
-  the next RAM/flash boot.
+  patch) and the `gcom`-based hotplug helper has been RAM-validated on the
+  final production patch set (2026-12-25; see
+  `docs/production-image-validation.md`); a quick recheck is still part of
+  the flashed-image validation.
 - Flash install, cold boots, sysupgrade/failsafe, reset button, fiber
   1000BASE-X loopback and laptop Wi-Fi retest remain outside this RAM
   session; physical UART validation is skipped and UART is omitted from the

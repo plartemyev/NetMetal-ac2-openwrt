@@ -322,7 +322,7 @@ metadata is correct.
       (`docs/sfp-cleanroom-implementation.md`) resolved the copper issue: the
       cage TX_DISABLE GPIO27 is active-low, so the DTS polarity fix plus
       `PHY_INTERFACE_MODE_SGMII` acceptance in `qca807x_sfp_insert()` is
-      sufficient (`patches/openwrt-0002-ipq40xx-add-QCA8072-copper-SFP-support.patch`).
+      sufficient (`patches/openwrt-0002-generic-add-QCA8072-copper-SFP-support.patch`).
       RAM-validated on the clean build: `sfp1` 1 Gbps/full with bidirectional
       traffic and zero errors, forced 100 Mbit/s copper traffic while host
       reports 1 Gbps/full, and `sfp1` down/up recovery; module 88E1111 stays
@@ -422,10 +422,13 @@ any modem firmware upgrade are downstream extras and can follow the PR.
       after RouterOS), so OpenWrt needs an automatic `AT+CFUN=1` trigger
       before MBIM registration. Local production carry patch
       `patches/openwrt-0004-ipq40xx-add-local-EP06-CFUN-trigger.patch` adds
-      `comgt` and a board/USB-ID-guarded `10-ep06-cfun` usbmisc hotplug
-      script; it is intentionally separate from the upstream board patch and
-      the `gcom`-based helper still needs hardware revalidation. Details in
-      `docs/lte-ram-validation.md`.
+      `comgt`/`chat` and a board/USB-ID-guarded `10-ep06-cfun` usbmisc
+      hotplug script; it is intentionally separate from the upstream board
+      patch. The `gcom`-based helper was RAM-validated on the 2026-12-25
+      rebased production image (cold modem `AT+CFUN=0` + USB re-enumeration
+      -> helper logged `AT+CFUN=1 applied`, MBIM WAN recovered
+      automatically). Details in `docs/lte-ram-validation.md` and
+      `docs/production-image-validation.md`.
 - [ ] eSIM: use a physical eUICC card (the board has no onboard eSIM and no
       `sim-slot=esim`). Install `lpac` (2.3.0 in 25.12) and use the AT backend
       on the modem AT port; provision with ether1 as the internet path.
@@ -439,8 +442,13 @@ physical eUICC is available); the firmware procedure is documented.
 
 ### Phase 7 — Upstreaming
 
-- [ ] Rebase onto latest `openwrt/openwrt` snapshot (`master`); rebuild and
-      re-verify the images.
+- [x] Rebase onto latest `openwrt/openwrt` snapshot (`master`); rebuild and
+      re-verify the images. Finalized production patch set rebased to
+      `b2814cd0330c6abfaced142e64fa17e1687535de` (2026-12-25, Linux 6.18.68),
+      built cleanly and RAM-validated (including LTE MBIM and cold-modem
+      CFUN recovery); see `docs/production-image-validation.md`. The
+      copper-SFP carry now lives in `target/linux/generic/pending-6.18/716-...`
+      via `patches/openwrt-0002-generic-...`.
 - [ ] House convention: one `ipq40xx: add support for MikroTik NetMetal ac2`
       commit containing DTS, image entry, board.d and the caldata hotplug;
       separate commits only for shared target infrastructure changes (if any).
@@ -646,8 +654,9 @@ see `docs/lte-ram-validation.md`.
   attach/CA and EP06 `03A08` eSIM behaviour with a physical eUICC remain
   open (is `04A22+` mandatory?). The EP06 returns at `AT+CFUN=0` after
   boot/reset/power-cycle; local carry patch `openwrt-0004` provides the
-  automatic `AT+CFUN=1` hotplug trigger for production, with hardware
-  revalidation of the final helper pending (`docs/lte-ram-validation.md`).
+  automatic `AT+CFUN=1` hotplug trigger for production, and the final
+  `gcom` helper was RAM-validated on the 2026-12-25 production image
+  (`docs/production-image-validation.md`).
 - Wi-Fi AP association is RAM-validated on both bands with a phone client
   (802.11n 1×1); laptop/2×2 throughput, 11ac 80 MHz, DFS and WPA3 validation
   remain open.
@@ -699,13 +708,15 @@ see `docs/lte-ram-validation.md`.
 | 2026-12-23 | Captured RouterOS copper-SFP diagnostics in `docs/sfp-routeros-diagnostics.md`: OptTech OTSFP-TX links at 1 Gbps full duplex, EEPROM/control signals/counters clean, ~889/620 Mbit/s through the SFP cage. Confirms hardware/cage work; OpenWrt `qca807x` SGMII/1000BASE-T rejection is the remaining driver issue. |
 | 2026-12-23 | Offline SFP research (`docs/sfp-openwrt-research.md`): QCA8072 PSGMII combo mode only supports 1000BASE-X/100BASE-FX (SGMII only in unusable QSGMII+SGMII option 3); module must fall back to 1000BASE-X at 1 Gbps. Built test-only RAM initramfs (not hardware-tested) with candidate `qca807x` fallback patch and `ethtool`; hardware RAM test pending. |
 | 2026-12-24 | Hardware test: RouterOS linked the copper SFP at 100 Mbit/s when Archer WAN PHY was forced to 100BASE-TX and passed ARP; OpenWrt test image accepted the SGMII-selected module but `sfp1` stayed no-carrier. Module contains unbound Marvell 88E1111 (`0x01410cc2`); manual register matrices failed. QCA package mode 4 broke `ether1`; a runtime PSGMII control-PHY reset dropped management and required a power cycle. Netboot server stopped before recovery so NAND RouterOS boots next. |
-| 2026-12-24 | Offline isolated RE of RouterOS 7.25.2 modules produced `docs/sfp-routeros-behavior-spec.md`: RouterOS never accesses the module 88E1111; it full-writes QCA8072 PHY4 reg `0x1f` to `0x0503`, never sets MMD7 `0x807e`, uses EEPROM-based copper/100FX classification, and has a conditional QCOM package/PSGMII calibration path whose live branch remains open. Fresh clean-room implementation session produced `patches/openwrt-0002-ipq40xx-add-QCA8072-copper-SFP-support.patch` and `docs/sfp-cleanroom-implementation.md`; checkpatch and ARM compile pass, hardware RAM test pending. |
+| 2026-12-24 | Offline isolated RE of RouterOS 7.25.2 modules produced `docs/sfp-routeros-behavior-spec.md`: RouterOS never accesses the module 88E1111; it full-writes QCA8072 PHY4 reg `0x1f` to `0x0503`, never sets MMD7 `0x807e`, uses EEPROM-based copper/100FX classification, and has a conditional QCOM package/PSGMII calibration path whose live branch remains open. Fresh clean-room implementation session produced `patches/openwrt-0002-generic-add-QCA8072-copper-SFP-support.patch` and `docs/sfp-cleanroom-implementation.md`; checkpatch and ARM compile pass, hardware RAM test pending. |
 | 2026-12-24 | Hardware RAM validation found OpenWrt's remaining blocker: cage TX_DISABLE on GPIO27 is physically active-low, so `GPIO_ACTIVE_HIGH` held the module TX disabled. DTS changed to `GPIO_ACTIVE_LOW` in the board patch; clean-room kernel patch trimmed to the minimal `case PHY_INTERFACE_MODE_SGMII:` in `qca807x_sfp_insert()`. Clean full rebuild validated: `sfp1` links 1 Gbps/full, bidirectional ping and counters clean, forced 100 Mbit/s copper traffic passes with host at 1 Gbps/full, `sfp1` down/up toggles GPIO27 and recovers; RouterOS restored; fiber loopback/hotplug still pending. |
 | 2026-12-24 | Negative control (active-low DTS, unmodified upstream `qca807x`) rejects the OTSFP-TX (`Incompatible SFP module inserted`, SFP state error, `tx_disable:1`, `sfp1` no-carrier, PHY4 reg31=`0x8500`). Throughput bench on minimal image: `iperf3` via C7 CPU endpoint 290/248 Mbit/s (C7-limited); C7 switch hairpin + OpenWrt endpoint single-stream 756.9 Mbit/s push / 935.2 Mbit/s pull, 4-stream aggregate ~919 Mbit/s both directions, zero error counters (C7 port1 and OpenWrt SFP counters verified). Temporary second DSA bridge `br-sfp` caused unicast forwarding loss and required a power cycle; router restored to RouterOS, C7 config restored. |
 | 2026-12-24 | Expanded RAM validation bench on private test overlay/initramfs (WPA2 APs on both radios, static management LAN with DHCP off, MBIM LTE profile from backup, `ethtool`/`iperf3`/`tcpdump`, USB-storage modules). Results: Ether1 iperf3 single-stream 669/940 Mbit/s (devVM→OpenWrt/reverse, 90 retrans ingress) and 4-stream 596/940 Mbit/s, zero errors; EP06 left at `AT+CFUN=0` after RouterOS boot, `AT+CFUN=1` enabled MBIM IPv4 data (default route, DNS, HTTP/HTTPS 204); Wi-Fi 5 GHz ~88–117 Mbit/s both ways and 2.4 GHz ~43–54/10 Mbit/s with a 802.11n 1×1 phone client (laptop retest pending); USB-A mass-storage mount/write passed; all 8 LEDs toggled and panel mapping confirmed (POWER, SFP, ETH, SIGNAL1–5); SFP copper physical hotplug recovered cleanly after multiple removals/reinsertions. Build note: stale unpatched kernel build dir from the negative control had to be forced to apply patch 713. No flash writes; RouterOS and C7 restored. |
 | 2026-12-24 | LTE/miniPCIe/thermal RAM validation on private test DTB (no flash writes, C7 VRRP backup held LAN): EP06-E MBIM IPv4 works with `internet.yota`; APN/PIN handling, roaming policy, band masks and cell locks tested (network accepts wrong APN, `mbim.sh` requires non-empty APN, home PDN is IPv4-only, only B1 EARFCN 200 PCI 58 campable); throughput 7–21 Mbit/s DL / 3–5 Mbit/s UL on the weak B1 cell, similar to RouterOS; GPIO51 power-cycle and GPIO49 reset drop/re-enumerate USB in ~7 s, modem returns at `AT+CFUN=0` and needs automatic `AT+CFUN=1`; 1 h 4-core load + LTE ping/HTTP stable (load ~4.1, ath10k temps max 35/32 °C, no throttle/oops, 3622/3622 pings, 12/12 HTTP 204). Details in `docs/lte-ram-validation.md`; RouterOS restored, C7 back to BACKUP. |
 | 2026-12-25 | Decision: skip physical UART console validation (outdoor unit, no accessible header; vendor `dtb_config` pinmux conflicts with inherited hAP ac³ settings) and omit the unverified UART pinctrl/node/stdout-path from the board DTS. |
-| 2026-12-25 | Added local production carry `patches/openwrt-0004-ipq40xx-add-local-EP06-CFUN-trigger.patch`: adds `comgt` to the NetMetal ac2 image and installs a board/USB-ID-guarded `/etc/hotplug.d/usbmisc/10-ep06-cfun` script sending `AT+CFUN=1` on the EP06-E AT interface when `cdc-wdm` appears. Kept out of the upstream board patch; `gcom`-based helper hardware revalidation pending. |
+| 2026-12-25 | Added local production carry `patches/openwrt-0004-ipq40xx-add-local-EP06-CFUN-trigger.patch`: adds `comgt` to the NetMetal ac2 image and installs a board/USB-ID-guarded `/etc/hotplug.d/usbmisc/10-ep06-cfun` script sending `AT+CFUN=1` on the EP06-E AT interface when `cdc-wdm` appears. Kept out of the upstream board patch. |
+| 2026-12-25 | Rebased the final production patch set onto OpenWrt master `b2814cd0330c6abfaced142e64fa17e1687535de` (Linux 6.18.68): moved the QCA807x SGMII acceptance carry to generic pending `716-...` (`patches/openwrt-0002-generic-...`), kept the generic `980-` rb-spi-ts carry, omitted UART, and included the local `comgt`/`gcom` EP06 helper. Clean production build (no test overlay/packages): initramfs 8,044,724 B (`61e17128...be0703c`), sysupgrade/v7 8,520,252 B (`a25fb2ff...eed6a50` / `a6f8577b...9eb0e3ed`), manifest 138 packages incl. `comgt`/`chat`, ~7.2 MB headroom under the 15 MiB partition limit. |
+| 2026-12-25 | Production RAM verification on the rebased image via netboot (private config-only overlay; no flash writes): procd watchdog path `ubus call system watchdog` running/30 s/5 s (no custom petter), `sfp1` 1 Gbps/full with clean counters, `rb_spi_ts` `in0` VAUX 50504 mV / board 14555 m°C with unchanged MTD hashes, both APs up, LTE MBIM IPv4 up with DNS/ping/HTTP(S) 204, and cold-modem recovery (`AT+CFUN=0` + USB re-enumerate -> production helper logged `AT+CFUN=1 applied`, MBIM WAN auto-recovered in ~20 s). RouterOS restored with `boot-device=nand-if-fail-then-ethernet` and `lte1` `AT+CFUN=1`; details in `docs/production-image-validation.md`. |
 
 ## 15. Copper-SFP kernel upstreaming and local-carry plan
 
@@ -778,10 +789,11 @@ for own images until the change reaches OpenWrt's kernel.
 
 ### 15.4 Workstream C — Local builds while upstream catches up
 
-- [ ] Keep `patches/openwrt-0002-ipq40xx-add-QCA8072-copper-SFP-support.patch`
+- [x] Keep `patches/openwrt-0002-generic-add-QCA8072-copper-SFP-support.patch`
       in this repo (the inner kernel patch is the single minimal `qca807x`
-      change) and build local images with it; no flash install until the
-      Phase 5 criteria are met.
+      change, finalized as generic pending `716-...`) and build local images
+      with it (rebuilt/RAM-validated 2026-12-25 on `b2814cd0330c`); no flash
+      install until the Phase 5 criteria are met.
 - [ ] Do not turn it into a standalone OpenWrt kmod package for stock images:
       `qca807x` is built-in (`CONFIG_QCA807X_PHY=y` in
       `target/linux/ipq40xx/config-6.18`) and there is no

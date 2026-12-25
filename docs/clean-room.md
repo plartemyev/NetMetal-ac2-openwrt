@@ -14,8 +14,10 @@ The port keeps reverse engineering and implementation separated:
 
 2. **Clean-room implementation session (separate fresh agent context)**
    - Inputs: `docs/hardware-spec.md` and an upstream OpenWrt snapshot (`master`)
-     source tree in `tmp/openwrt-snapshot` only (commit
-     `56161168d7f28346aaa11e87ee225c27f3d1a9c2`, kernel 6.18).
+     source tree in `tmp/openwrt-snapshot` only (initial commit
+     `56161168d7f28346aaa11e87ee225c27f3d1a9c2`, kernel 6.18; final
+     production rebase/validation on `b2814cd0330c6abfaced142e64fa17e1687535de`,
+     2026-12-25).
    - The implementation session is explicitly barred from `tmp/kit/`,
      `tmp/re/`, `/tmp/opencode/`, the Wi-CAT workspace, vendor binaries,
      vendor DTS text or reverse-engineering notes.
@@ -82,8 +84,10 @@ The port keeps reverse engineering and implementation separated:
      only.
    - Barred from `tmp/re/`, `tmp/kit/`, `tmp/sfp-bringup/`, prior test
      patches/captures, vendor binaries and vendor DTS text.
-   - Outputs: `patches/openwrt-0002-ipq40xx-add-QCA8072-copper-SFP-support.patch`
-     (adds kernel patch `713-net-phy-qca807x-support-copper-SFP-modules.patch`)
+   - Outputs: `patches/openwrt-0002-generic-add-QCA8072-copper-SFP-support.patch`
+     (adds kernel patch `716-net-phy-qca807x-support-copper-SFP-modules.patch` in
+     `target/linux/generic/pending-6.18/`; originally `713-...` under
+     `ipq40xx/patches-6.18/`, moved during the 2026-12-25 production rebase)
      and `docs/sfp-cleanroom-implementation.md`; board patch updated with the
      hardware-verified active-low `tx-disable-gpios`.
    - Validation: inner and outer patches pass `checkpatch.pl --strict
@@ -148,6 +152,21 @@ The port keeps reverse engineering and implementation separated:
      paired RouterOS health/VAUX comparison and probe-rejection negative
      DTBs; details in `docs/rb-spi-ts-ram-test-plan.md`).
 
+8. **Production image finalization (main integration session, 2026-12-25)**
+   - Rebased the final four OpenWrt production patches onto current
+     `openwrt/openwrt` master `b2814cd0330c`; moved the `qca807x` SGMII
+     acceptance carry to `target/linux/generic/pending-6.18/716-...` via
+     `patches/openwrt-0002-generic-...`, kept the `rb-spi-ts` generic
+     pending carry, omitted UART, and added the local EP06 `comgt`/`gcom`
+     hotplug CFUN=1 carry.
+   - Built clean production images with no test overlay/packages and
+     netboot-RAM-validated them with a config-only private overlay: procd
+     watchdog path, SFP copper link, rb-spi-ts hwmon/MTD integrity, both
+     APs, LTE MBIM connectivity and cold-modem hotplug CFUN recovery all
+     passed; no flash writes; RouterOS restored. See
+     `docs/production-image-validation.md` for artifacts, hashes and
+     results.
+
 ## Current clean-room deliverables
 
 - `docs/hardware-spec.md` — hardware specification (reverse-engineering
@@ -160,10 +179,12 @@ The port keeps reverse engineering and implementation separated:
 - `patches/openwrt-0001-ipq40xx-add-support-for-MikroTik-NetMetal-ac2.patch`
   — clean-room OpenWrt implementation (Phase 2/3 code; RAM-validated on
   2026-12-22, flash boot pending).
-- `patches/openwrt-0002-ipq40xx-add-QCA8072-copper-SFP-support.patch` —
-  clean-room copper-SFP kernel patch (minimal `qca807x` SGMII acceptance;
-  clean-build RAM-validated 1 Gbps copper link/traffic, 100 Mbit/s copper,
-  down/up recovery, negative control, and ~919 Mbit/s aggregate throughput).
+- `patches/openwrt-0002-generic-add-QCA8072-copper-SFP-support.patch` —
+  clean-room copper-SFP kernel carry (minimal `qca807x` SGMII acceptance as
+  generic pending patch `716-...`; clean-build RAM-validated 1 Gbps copper
+  link/traffic, 100 Mbit/s copper, down/up recovery, negative control, and
+  ~919 Mbit/s aggregate throughput; revalidated on the 2026-12-25 production
+  build).
 - `docs/rb-spi-ts-behavior-spec.md` — board SPI temperature/voltage sensor
   behavioural specification (clean-room RE output).
 - `docs/rb-spi-ts-cleanroom-implementation.md` — RB SPI sensor
@@ -190,7 +211,15 @@ The port keeps reverse engineering and implementation separated:
   separate OpenWrt carry patch adding generic pending kernel patch
   `980-hwmon-rb-spi-ts.patch`, config and board DTS sensor/CS1 wiring
   (RAM-validated positive/negative and probe-rejection negative DTBs on the
-  current revision 2026-12-25; compiles cleanly with W=1; no flash writes).
+  current revision 2026-12-25; compiles cleanly with W=1; no flash writes;
+  rebased production build revalidated 2026-12-25).
+- `patches/openwrt-0004-ipq40xx-add-local-EP06-CFUN-trigger.patch` — local
+  production carry adding `comgt`/`chat` and the board/USB-ID-guarded
+  `10-ep06-cfun` hotplug helper (validated with `gcom` on the rebased
+  production image 2026-12-25; cold-modem `AT+CFUN=0` + USB re-enumeration
+  recovered LTE automatically).
+- `docs/production-image-validation.md` — production rebase/build artifact
+  hashes and RAM validation record (2026-12-25).
 
 ## Hardware verification still required
 
@@ -200,9 +229,14 @@ forced 100 Mbit/s copper, down/up recovery, negative control without SGMII
 acceptance, and ~919 Mbit/s aggregate throughput bench). The 2026-12-24 RAM
 bench added Ether1 iperf3, MBIM LTE IPv4 data connectivity, dual-band WPA2 AP
 operation with a phone client, USB-A mass-storage mount/write, LED-to-label
-mapping, and physical SFP hotplug recovery. Physical UART console validation
-is skipped (no accessible header/pinmux; UART omitted from the board DTS).
-Still required: reset button/failsafe behaviour, SFP fiber 1000BASE-X
-loopback, laptop/11ac/DFS/WPA3 Wi-Fi validation, LTE IPv6/roaming/band policy
-and throughput, eSIM, sysupgrade, Netinstall recovery and flash
+mapping, and physical SFP hotplug recovery. The 2026-12-25 production rebase
+and RAM validation (`docs/production-image-validation.md`) revalidated the
+final patch set on OpenWrt master `b2814cd0330c`: production procd watchdog
+path, SFP copper link, rb-spi-ts hwmon with unchanged MTD hashes, both APs,
+and LTE MBIM connectivity plus cold-modem `AT+CFUN=1` hotplug recovery with
+the shipped `gcom` helper. Physical UART console validation is skipped (no
+accessible header/pinmux; UART omitted from the board DTS). Still required:
+reset button/failsafe behaviour, SFP fiber 1000BASE-X loopback,
+laptop/11ac/DFS/WPA3 Wi-Fi validation, LTE IPv6/roaming attach and eSIM
+(not available locally), sysupgrade, Netinstall recovery and flash
 boot/cold-boot testing. No flash write has been done yet.

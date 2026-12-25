@@ -63,10 +63,11 @@ are included.
 - Device node: with OpenWrt's current config, `CONFIG_DEVTMPFS` is not set.
   procd early init scans `/sys/dev/char` (`mkdev("*", 0600)`) and creates
   `/dev/watchdog` (10:130) automatically when `qcom_wdt` is built-in
-  (`CONFIG_QCOM_WDT=y`); the initramfs image also carries a static
-  `nod /dev/watchdog 600 0 0 c 10 130` in
-  `target/linux/generic/image/initramfs-base-files.txt`. Verify the node in
-  a flashed image if the driver is ever built as a module.
+  (`CONFIG_QCOM_WDT=y`). The production patch set does not modify
+  `initramfs-base-files.txt` and does not add a static node; the 2026-12-25
+  production RAM boot showed `/dev/watchdog` present as char 10:130 and held
+  open by procd. Verify the node in a flashed image if the driver is ever
+  built as a module.
 
 ## Userspace recipe used in RAM tests
 
@@ -101,10 +102,14 @@ are included.
   `boot-device=nand-if-fail-then-ethernet`.
 - For production, enable the watchdog node with `&watchdog { status = "okay"; };`
   (already in the board patch) and use OpenWrt's standard procd watchdog
-  handling: procd opens `/dev/watchdog` during early init, pings every 5 s
-  with the default 30 s timeout, and exposes runtime control through
-  `ubus call system watchdog`. `timeout-sec` is not required (driver and
-  procd default to 30 s; timeout is set via `WDIOC_SETTIMEOUT`).
+  handling: procd opens `/dev/watchdog` during early init, sets a 30 s
+  timeout via `WDIOC_SETTIMEOUT`, pings every 5 s, and exposes runtime
+  control through `ubus call system watchdog`. The board inherits
+  `timeout-sec = <10>` from `qcom-ipq4019.dtsi`; procd overrides it to
+  30 s. Verified on the 2026-12-25 production RAM boot (no custom petter or
+  deadman): `ubus call system watchdog` reported status `running`, timeout
+  `30`, frequency `5`; `/sys/class/watchdog/watchdog0/` showed
+  `state=active`, `timeout=30`, `identity=qcom_wdt`.
   `CONFIG_WATCHDOG_NOWAYOUT=y` is optional local hardening, not required for
   the standard procd path. No custom petter, deadman reboot or test-only
   unconditional decompressor arming is needed in production.

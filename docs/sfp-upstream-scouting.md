@@ -181,7 +181,7 @@ module insert), rather than adding SGMII to `port->interfaces`.
 ## Maintainer-style review of our patch
 
 Artifacts reviewed: `tmp/sfp-upstream/inner-713.patch` (inner Linux patch
-extracted from `patches/openwrt-0002-ipq40xx-add-QCA8072-copper-SFP-support.patch`),
+extracted from `patches/openwrt-0002-generic-add-QCA8072-copper-SFP-support.patch`),
 `docs/sfp-cleanroom-implementation.md`, `docs/sfp-openwrt-research.md`,
 `docs/sfp-routeros-behavior-spec.md`, `docs/hardware-spec.md`, and current
 upstream reference files.
